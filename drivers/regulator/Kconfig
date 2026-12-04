@@ -1818,4 +1818,16 @@ config REGULATOR_QCOM_LABIBB
 	  boost regulator and IBB can be used as a negative boost regulator
 	  for LCD display panel.
 
+config REGULATOR_XIAOMI_SDX55
+	tristate "Power-on sequence for the modem of Xiaomi phones"
+	depends on OF
+	depends on GPIOLIB || COMPILE_TEST
+	depends on MFD_SPMI_PMIC
+	help
+	  Reset the external SDX55M modem of the Xiaomi POCO F4 through its
+	  PMIC and let it start, as a supply of its PCIe controller.
+
+	  To compile this driver as a module, choose M here: the module will
+	  be called xiaomi-sdx55-power.
+
 endif
