@@ -119,6 +119,10 @@ static int qcom_mhi_qrtr_probe(struct mhi_device *mhi_dev,
 	qdev->mhi_dev = mhi_dev;
 	qdev->dev = &mhi_dev->dev;
 	qdev->ep.xmit = qcom_mhi_qrtr_send;
+	/* Most services of this modem do not start if the host speaks first */
+	qdev->ep.wait_for_hello = mhi_dev->mhi_cntrl->name &&
+				  !strcmp(mhi_dev->mhi_cntrl->name,
+					  "qcom-sdx55m-flashless");
 
 	dev_set_drvdata(&mhi_dev->dev, qdev);
 

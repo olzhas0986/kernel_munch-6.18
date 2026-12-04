@@ -546,6 +546,13 @@ int qrtr_endpoint_post(struct qrtr_endpoint *ep, const void *data, size_t len)
 	if (cb->type == QRTR_TYPE_HELLO) {
 		/* Pairs with smp_load_acquire() in qrtr_hello_work() */
 		smp_store_release(&node->hello_rcvd, true);
+
+		/* The work answers and hands the HELLO to the name service */
+		if (ep->wait_for_hello) {
+			schedule_delayed_work(&node->say_hello, 0);
+			kfree_skb(skb);
+			return 0;
+		}
 	}
 
 	if (cb->type == QRTR_TYPE_RESUME_TX) {
@@ -712,7 +719,8 @@ int qrtr_endpoint_register(struct qrtr_endpoint *ep, unsigned int nid)
 	ep->node = node;
 
 	/* Initiate HELLO handshake from the core layer */
-	schedule_delayed_work(&node->say_hello, 0);
+	if (!ep->wait_for_hello)
+		schedule_delayed_work(&node->say_hello, 0);
 
 	return 0;
 }
