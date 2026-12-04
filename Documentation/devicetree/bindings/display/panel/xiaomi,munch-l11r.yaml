@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/display/panel/xiaomi,munch-l11r.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: AMOLED panel of the Xiaomi POCO F4
+
+maintainers:
+  - olzhas0986 <kdiroljas@gmail.com>
+
+allOf:
+  - $ref: panel-common.yaml#
+
+properties:
+  compatible:
+    const: xiaomi,munch-l11r
+
+  reg:
+    maxItems: 1
+
+  vddio-supply: true
+  vci-supply: true
+  reset-gpios: true
+  port: true
+
+required:
+  - compatible
+  - reg
+  - vddio-supply
+  - vci-supply
+  - reset-gpios
+  - port
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+
+    dsi {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        panel@0 {
+            compatible = "xiaomi,munch-l11r";
+            reg = <0>;
+            vddio-supply = <&vreg_l14a_1p88>;
+            vci-supply = <&vreg_l11c_3p0>;
+            reset-gpios = <&tlmm 12 GPIO_ACTIVE_LOW>;
+
+            port {
+                endpoint {
+                    remote-endpoint = <&dsi0_out>;
+                };
+            };
+        };
+    };
