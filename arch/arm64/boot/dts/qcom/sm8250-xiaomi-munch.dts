@@ -94,6 +94,20 @@
 		constant-charge-current-max-microamp = <3000000>;
 	};
 
+	fingerprint {
+		compatible = "goodix,gf3626";
+
+		interrupts-extended = <&tlmm 23 IRQ_TYPE_EDGE_RISING>;
+		reset-gpios = <&tlmm 24 GPIO_ACTIVE_LOW>;
+
+		vdd-supply = <&vreg_l13a_3p0>;
+
+		pinctrl-0 = <&fp_int_default>;
+		pinctrl-names = "default";
+
+		firmware-name = "gfmun";
+	};
+
 	gpio-keys {
 		compatible = "gpio-keys";
 
@@ -421,6 +435,13 @@
 			regulator-name = "vreg_l12a_1p8";
 			regulator-min-microvolt = <1800000>;
 			regulator-max-microvolt = <1800000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l13a_3p0: ldo13 {
+			regulator-name = "vreg_l13a_3p0";
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3000000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
@@ -1195,6 +1216,13 @@
 			drive-strength = <2>;
 			bias-disable;
 		};
+	};
+
+	fp_int_default: fp-int-default-state {
+		pins = "gpio23";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
 	};
 
 	mdm2ap_default: mdm2ap-default-state {
