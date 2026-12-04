@@ -370,6 +370,19 @@ config TOUCHSCREEN_EXC3000
 	  To compile this driver as a module, choose M here: the
 	  module will be called exc3000.
 
+config TOUCHSCREEN_FOCALTECH_FT3658U
+	tristate "FocalTech FT3658U SPI touchscreen"
+	depends on SPI && OF
+	select CRC_CCITT
+	help
+	  Say Y here to enable support for the FocalTech FT3658U touchscreen
+	  controller connected over SPI, as found in the Xiaomi POCO F4.
+
+	  If unsure, say N.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called focaltech_ft3658u.
+
 config TOUCHSCREEN_FUJITSU
 	tristate "Fujitsu serial touchscreen"
 	select SERIO
