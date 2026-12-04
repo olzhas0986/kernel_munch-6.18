@@ -49,6 +49,28 @@ patternProperties:
           minimum: 0
           maximum: 3
 
+      firmware-name:
+        maxItems: 1
+        description:
+          Topologies and parameters of the speaker protection in the DSP, for
+          an MI2S playback dai with smart amplifiers
+
+      qcom,feedback-dai:
+        $ref: /schemas/types.yaml#/definitions/uint32
+        description:
+          ID of the MI2S capture dai that carries the speaker currents measured
+          by the amplifiers
+
+      nvmem-cells:
+        items:
+          - description: Resistance of the left speaker at 25 degrees C in milliohm
+          - description: Resistance of the right speaker
+
+      nvmem-cell-names:
+        items:
+          - const: left
+          - const: right
+
       qcom,tdm-sync-mode:
         $ref: /schemas/types.yaml#/definitions/uint32
         enum: [0, 1, 2]
@@ -102,6 +124,9 @@ patternProperties:
 
     required:
       - reg
+
+    dependencies:
+      firmware-name: ['qcom,feedback-dai']
 
     allOf:
       - if:
