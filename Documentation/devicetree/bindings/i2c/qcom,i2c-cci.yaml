@@ -74,6 +74,9 @@ patternProperties:
       clock-frequency:
         default: 100000
 
+      vbus-supply:
+        description: Regulator that the pull-up resistors of the bus are connected to
+
 required:
   - compatible
   - clock-names
