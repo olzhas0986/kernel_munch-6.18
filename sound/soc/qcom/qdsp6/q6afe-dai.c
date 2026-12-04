@@ -4,20 +4,65 @@
 
 #include <dt-bindings/sound/qcom,q6afe.h>
 #include <linux/err.h>
+#include <linux/firmware.h>
 #include <linux/init.h>
 #include <linux/module.h>
 #include <linux/device.h>
+#include <linux/nvmem-consumer.h>
+#include <linux/overflow.h>
 #include <linux/platform_device.h>
 #include <linux/slab.h>
+#include <linux/unaligned.h>
 #include <sound/pcm.h>
 #include <sound/soc.h>
 #include <sound/pcm_params.h>
 #include "q6dsp-lpass-ports.h"
 #include "q6dsp-common.h"
 #include "q6afe.h"
+#include "q6core.h"
 
+/*
+ * Speaker protection of the DSP ("TFADSP" from NXP): a module on the playback
+ * port, which gets the measured speaker currents from a module on the capture
+ * port of the same interface. Everything specific to the speakers is in a
+ * firmware file: this header, the definitions of the topologies and the
+ * parameters of both ports.
+ */
+#define Q6AFE_SPKR_MAGIC		0x54505351	/* "QSPT" */
+
+struct q6afe_spkr_fw {
+	__le32 magic;
+	__le32 topologies_size;
+	__le32 rx_topology;
+	__le32 rx_params_size;
+	__le32 tx_topology;
+	__le32 tx_params_size;
+	u8 data[];
+};
+
+#define AFE_MODULE_TFADSP_RX		0x1000b911
+#define AFE_PARAM_ID_TFADSP_RX_CFG	0x1000b921
+
+/* Second and third byte of a message to the algorithm */
+#define TFADSP_MODULE_SPEAKERBOOST	0x81
+#define TFADSP_SB_SET_RE25C		0x05
+
+struct tfadsp_re25_param {
+	struct q6afe_param param;
+	u8 cmd[3];
+	u8 re25[2][3];			/* ohm, 8.16 fixed point, big endian */
+	u8 padding[3];
+} __packed;
+
+struct q6afe_dai_spkr {
+	const struct firmware *fw;
+	struct q6afe_port *tx_port;
+	u32 tx_id;
+	struct tfadsp_re25_param re25;
+};
 
 struct q6afe_dai_priv_data {
+	struct q6afe_dai_spkr *spkr;
 	uint32_t sd_line_mask;
 	uint32_t sync_mode;
 	uint32_t sync_src;
@@ -367,6 +412,19 @@ static int q6dma_hw_params(struct snd_pcm_substream *substream,
 
 	return 0;
 }
+
+static int q6afe_dai_port_stop(struct q6afe_dai_data *dai_data, int id)
+{
+	struct q6afe_dai_spkr *spkr = dai_data->priv[id].spkr;
+	int ret;
+
+	ret = q6afe_port_stop(dai_data->port[id]);
+	if (spkr)
+		q6afe_port_stop(spkr->tx_port);
+
+	return ret;
+}
+
 static void q6afe_dai_shutdown(struct snd_pcm_substream *substream,
 				struct snd_soc_dai *dai)
 {
@@ -376,7 +434,7 @@ static void q6afe_dai_shutdown(struct snd_pcm_substream *substream,
 	if (!dai_data->is_port_started[dai->id])
 		return;
 
-	rc = q6afe_port_stop(dai_data->port[dai->id]);
+	rc = q6afe_dai_port_stop(dai_data, dai->id);
 	if (rc < 0)
 		dev_err(dai->dev, "fail to close AFE port (%d)\n", rc);
 
@@ -384,19 +442,73 @@ static void q6afe_dai_shutdown(struct snd_pcm_substream *substream,
 
 }
 
+/*
+ * Set up the speaker protection for the next start of the playback port and
+ * start the port with the measurements.
+ */
+static int q6afe_spkr_start(struct q6afe_dai_data *dai_data, int id)
+{
+	struct q6afe_dai_spkr *spkr = dai_data->priv[id].spkr;
+	struct q6afe_i2s_cfg i2s = dai_data->port_config[id].i2s_cfg;
+	struct q6afe_port *port = dai_data->port[id];
+	const u8 *rx_params, *tx_params;
+	const struct q6afe_spkr_fw *fw;
+	int ret;
+
+	if (!spkr->fw)
+		return -ENOENT;
+
+	fw = (const void *)spkr->fw->data;
+	rx_params = fw->data + le32_to_cpu(fw->topologies_size);
+	tx_params = rx_params + le32_to_cpu(fw->rx_params_size);
+
+	ret = q6afe_port_set_topology(port, le32_to_cpu(fw->rx_topology));
+	if (ret)
+		return ret;
+	ret = q6afe_port_set_params(port, rx_params,
+				    le32_to_cpu(fw->rx_params_size));
+	if (ret)
+		return ret;
+	if (spkr->re25.param.param_size) {
+		ret = q6afe_port_set_params(port, &spkr->re25, sizeof(spkr->re25));
+		if (ret)
+			return ret;
+	}
+
+	ret = q6afe_port_set_topology(spkr->tx_port, le32_to_cpu(fw->tx_topology));
+	if (ret)
+		return ret;
+	ret = q6afe_port_set_params(spkr->tx_port, tx_params,
+				    le32_to_cpu(fw->tx_params_size));
+	if (ret)
+		return ret;
+	ret = q6afe_port_set_feedback(spkr->tx_port, port);
+	if (ret)
+		return ret;
+
+	i2s.sd_line_mask = dai_data->priv[spkr->tx_id].sd_line_mask;
+	ret = q6afe_i2s_port_prepare(spkr->tx_port, &i2s);
+	if (ret)
+		return ret;
+
+	return q6afe_port_start(spkr->tx_port);
+}
+
 static int q6afe_dai_prepare(struct snd_pcm_substream *substream,
 		struct snd_soc_dai *dai)
 {
 	struct q6afe_dai_data *dai_data = dev_get_drvdata(dai->dev);
+	struct q6afe_dai_spkr *spkr = dai_data->priv[dai->id].spkr;
 	int rc;
 
 	if (dai_data->is_port_started[dai->id]) {
 		/* stop the port and restart with new port config */
-		rc = q6afe_port_stop(dai_data->port[dai->id]);
+		rc = q6afe_dai_port_stop(dai_data, dai->id);
 		if (rc < 0) {
 			dev_err(dai->dev, "fail to close AFE port (%d)\n", rc);
 			return rc;
 		}
+		dai_data->is_port_started[dai->id] = false;
 	}
 
 	switch (dai->id) {
@@ -435,9 +547,20 @@ static int q6afe_dai_prepare(struct snd_pcm_substream *substream,
 		return -EINVAL;
 	}
 
+	if (spkr) {
+		rc = q6afe_spkr_start(dai_data, dai->id);
+		if (rc < 0) {
+			dev_err(dai->dev, "fail to start speaker protection (%d)\n",
+				rc);
+			return rc;
+		}
+	}
+
 	rc = q6afe_port_start(dai_data->port[dai->id]);
 	if (rc < 0) {
 		dev_err(dai->dev, "fail to start AFE port %x\n", dai->id);
+		if (spkr)
+			q6afe_port_stop(spkr->tx_port);
 		return rc;
 	}
 	dai_data->is_port_started[dai->id] = true;
@@ -667,6 +790,7 @@ static const struct snd_soc_dapm_route q6afe_dapm_routes[] = {
 static int msm_dai_q6_dai_probe(struct snd_soc_dai *dai)
 {
 	struct q6afe_dai_data *dai_data = dev_get_drvdata(dai->dev);
+	struct q6afe_dai_spkr *spkr = dai_data->priv[dai->id].spkr;
 	struct q6afe_port *port;
 
 	port = q6afe_port_get_from_id(dai->dev, dai->id);
@@ -676,12 +800,28 @@ static int msm_dai_q6_dai_probe(struct snd_soc_dai *dai)
 	}
 	dai_data->port[dai->id] = port;
 
+	if (spkr) {
+		port = q6afe_port_get_from_id(dai->dev, spkr->tx_id);
+		if (IS_ERR(port)) {
+			q6afe_port_put(dai_data->port[dai->id]);
+			dai_data->port[dai->id] = NULL;
+			return PTR_ERR(port);
+		}
+		spkr->tx_port = port;
+	}
+
 	return 0;
 }
 
 static int msm_dai_q6_dai_remove(struct snd_soc_dai *dai)
 {
 	struct q6afe_dai_data *dai_data = dev_get_drvdata(dai->dev);
+	struct q6afe_dai_spkr *spkr = dai_data->priv[dai->id].spkr;
+
+	if (spkr) {
+		q6afe_port_put(spkr->tx_port);
+		spkr->tx_port = NULL;
+	}
 
 	q6afe_port_put(dai_data->port[dai->id]);
 	dai_data->port[dai->id] = NULL;
@@ -1018,13 +1158,131 @@ static const struct snd_soc_component_driver q6afe_dai_component = {
 
 };
 
-static void of_q6afe_parse_dai_data(struct device *dev,
-				    struct q6afe_dai_data *data)
+static void q6afe_spkr_release_fw(void *fw)
 {
-	struct device_node *node;
+	release_firmware(fw);
+}
+
+static int q6afe_spkr_load(struct device *dev, struct q6afe_dai_spkr *spkr,
+			   const char *name)
+{
+	const struct q6afe_spkr_fw *hdr;
+	const struct firmware *fw;
+	size_t size;
 	int ret;
 
-	for_each_child_of_node(dev->of_node, node) {
+	ret = request_firmware(&fw, name, dev);
+	if (ret)
+		return ret;
+
+	ret = devm_add_action_or_reset(dev, q6afe_spkr_release_fw, (void *)fw);
+	if (ret)
+		return ret;
+
+	hdr = (const void *)fw->data;
+	if (fw->size < sizeof(*hdr) || le32_to_cpu(hdr->magic) != Q6AFE_SPKR_MAGIC)
+		return -EINVAL;
+	size = size_add(le32_to_cpu(hdr->topologies_size),
+			size_add(le32_to_cpu(hdr->rx_params_size),
+				 le32_to_cpu(hdr->tx_params_size)));
+	if (size != fw->size - sizeof(*hdr))
+		return -EINVAL;
+
+	ret = q6core_set_custom_topologies(hdr->data,
+					   le32_to_cpu(hdr->topologies_size));
+	if (ret)
+		return ret;
+
+	spkr->fw = fw;
+
+	return 0;
+}
+
+/* Resistance of a speaker in milliohm, measured in the factory */
+static int q6afe_spkr_read_re25(struct device *dev, struct device_node *node,
+				const char *name, u8 *re25)
+{
+	struct nvmem_cell *cell;
+	u16 milliohm;
+	size_t len;
+	u8 *buf;
+
+	cell = of_nvmem_cell_get(node, name);
+	if (IS_ERR(cell))
+		return PTR_ERR(cell);
+
+	buf = nvmem_cell_read(cell, &len);
+	nvmem_cell_put(cell);
+	if (IS_ERR(buf))
+		return PTR_ERR(buf);
+
+	milliohm = len == 2 ? get_unaligned_le16(buf) : 0;
+	kfree(buf);
+	if (!milliohm)
+		return -ENODATA;
+
+	put_unaligned_be24((u32)milliohm * 65536 / 1000, re25);
+
+	return 0;
+}
+
+static int q6afe_spkr_parse(struct device *dev, struct device_node *node,
+			    struct q6afe_dai_priv_data *priv)
+{
+	static const char * const names[] = { "left", "right" };
+	struct tfadsp_re25_param *re25;
+	struct q6afe_dai_spkr *spkr;
+	const char *fw_name;
+	int i, ret;
+
+	if (of_property_read_string(node, "firmware-name", &fw_name))
+		return 0;
+
+	spkr = devm_kzalloc_obj(dev, *spkr);
+	if (!spkr)
+		return -ENOMEM;
+
+	ret = of_property_read_u32(node, "qcom,feedback-dai", &spkr->tx_id);
+	if (ret || spkr->tx_id >= AFE_PORT_MAX)
+		return dev_err_probe(dev, -EINVAL, "%pOF: no feedback dai\n", node);
+
+	re25 = &spkr->re25;
+	for (i = 0; i < ARRAY_SIZE(names); i++) {
+		ret = q6afe_spkr_read_re25(dev, node, names[i], re25->re25[i]);
+		if (ret == -EPROBE_DEFER)
+			return ret;
+		if (ret)
+			break;
+	}
+	if (ret) {
+		dev_warn(dev, "%pOF: speakers are not calibrated (%d)\n", node, ret);
+	} else {
+		re25->param.module_id = cpu_to_le32(AFE_MODULE_TFADSP_RX);
+		re25->param.param_id = cpu_to_le32(AFE_PARAM_ID_TFADSP_RX_CFG);
+		re25->param.param_size = cpu_to_le32(sizeof(*re25) -
+						     sizeof(re25->param));
+		re25->cmd[1] = TFADSP_MODULE_SPEAKERBOOST;
+		re25->cmd[2] = TFADSP_SB_SET_RE25C;
+	}
+
+	ret = q6afe_spkr_load(dev, spkr, fw_name);
+	if (ret == -EPROBE_DEFER)
+		return ret;
+	if (ret)
+		dev_err(dev, "%pOF: no speaker protection, no sound: %s: %d\n",
+			node, fw_name, ret);
+
+	priv->spkr = spkr;
+
+	return 0;
+}
+
+static int of_q6afe_parse_dai_data(struct device *dev,
+				   struct q6afe_dai_data *data)
+{
+	int ret;
+
+	for_each_child_of_node_scoped(dev->of_node, node) {
 		unsigned int lines[Q6AFE_MAX_MI2S_LINES];
 		struct q6afe_dai_priv_data *priv;
 		int id, i, num_lines;
@@ -1053,6 +1311,10 @@ static void of_q6afe_parse_dai_data(struct device *dev,
 
 			for (i = 0; i < num_lines; i++)
 				priv->sd_line_mask |= BIT(lines[i]);
+
+			ret = q6afe_spkr_parse(dev, node, priv);
+			if (ret)
+				return ret;
 
 			break;
 		case PRIMARY_TDM_RX_0 ... QUINARY_TDM_TX_7:
@@ -1098,6 +1360,8 @@ static void of_q6afe_parse_dai_data(struct device *dev,
 			break;
 		}
 	}
+
+	return 0;
 }
 
 static int q6afe_dai_dev_probe(struct platform_device *pdev)
@@ -1106,14 +1370,16 @@ static int q6afe_dai_dev_probe(struct platform_device *pdev)
 	struct snd_soc_dai_driver *dais;
 	struct q6afe_dai_data *dai_data;
 	struct device *dev = &pdev->dev;
-	int num_dais;
+	int num_dais, ret;
 
 	dai_data = devm_kzalloc(dev, sizeof(*dai_data), GFP_KERNEL);
 	if (!dai_data)
 		return -ENOMEM;
 
 	dev_set_drvdata(dev, dai_data);
-	of_q6afe_parse_dai_data(dev, dai_data);
+	ret = of_q6afe_parse_dai_data(dev, dai_data);
+	if (ret)
+		return ret;
 
 	cfg.q6hdmi_ops = &q6hdmi_ops;
 	cfg.q6slim_ops = &q6slim_ops;
