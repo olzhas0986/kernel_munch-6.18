@@ -160,6 +160,10 @@ patternProperties:
     type: object
     $ref: /schemas/leds/qcom,spmi-flash-led.yaml#
 
+  "^modem-power@[0-9a-f]+$":
+    type: object
+    $ref: /schemas/regulator/xiaomi,sdx55-power.yaml#
+
   "^nvram@[0-9a-f]+$":
     type: object
     $ref: /schemas/nvmem/qcom,spmi-sdam.yaml#
