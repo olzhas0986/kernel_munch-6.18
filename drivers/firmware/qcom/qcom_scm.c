@@ -1813,6 +1813,13 @@ static int __qcom_scm_qseecom_call(const struct qcom_scm_desc *desc,
 	return 0;
 }
 
+#define QSEECOM_LISTENER_RPMB			0x2000
+
+static bool qseecom_allow_listeners;
+module_param(qseecom_allow_listeners, bool, 0444);
+MODULE_PARM_DESC(qseecom_allow_listeners,
+		 "Let userspace serve requests of QSEE applications, except for RPMB");
+
 /* Registered listener services, protected by qcom_scm_qseecom_call_lock. */
 static LIST_HEAD(qcom_scm_qseecom_listeners);
 
@@ -1937,9 +1944,9 @@ static int qcom_scm_qseecom_service_listeners(struct qcom_scm_qseecom_resp *res)
 		if (listener) {
 			status = listener->service(listener);
 		} else {
-			dev_warn_once(__scm->dev,
-				      "qseecom: no listener %u registered, failing the request\n",
-				      id);
+			dev_warn_ratelimited(__scm->dev,
+					     "qseecom: no listener %u registered, failing the request\n",
+					     id);
 			status = QSEECOM_LISTENER_FAILURE;
 		}
 
@@ -2032,6 +2039,16 @@ int qcom_scm_qseecom_listener_register(struct qcom_scm_qseecom_listener *listene
 
 	if (!listener->service || !listener->sb || !listener->sb_len)
 		return -EINVAL;
+
+	/*
+	 * Secure applications write to RPMB through this listener, and the keys
+	 * of the installed Android may be there.
+	 */
+	if (listener->id == QSEECOM_LISTENER_RPMB || !qseecom_allow_listeners) {
+		dev_warn(__scm->dev, "qseecom: refused to register listener %u\n",
+			 listener->id);
+		return -EPERM;
+	}
 
 	sb_phys = qcom_tzmem_to_phys(listener->sb);
 	if (!sb_phys)
