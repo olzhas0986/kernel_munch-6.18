@@ -2949,6 +2949,9 @@
 
 			operating-points-v2 = <&gpu_opp_table>;
 
+			interconnects = <&gem_noc MASTER_GRAPHICS_3D 0 &mc_virt SLAVE_EBI_CH0 0>;
+			interconnect-names = "gfx-mem";
+
 			qcom,gmu = <&gmu>;
 
 			nvmem-cells = <&gpu_speed_bin>;
