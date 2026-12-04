@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/sound/nxp,tfa9874.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: NXP TFA9874 speaker amplifier
+
+maintainers:
+  - olzhas0986 <kdiroljas@gmail.com>
+
+description:
+  The TFA9874 is a boosted class-D audio amplifier with an I2S/TDM
+  interface and current sensing, controlled over I2C.
+
+allOf:
+  - $ref: dai-common.yaml#
+
+properties:
+  compatible:
+    const: nxp,tfa9874
+
+  reg:
+    maxItems: 1
+
+  '#sound-dai-cells':
+    const: 0
+
+  reset-gpios:
+    maxItems: 1
+
+  vddd-supply:
+    description: Digital supply
+
+  firmware-name:
+    maxItems: 1
+    description: Parameter container of the vendor with the tuning for the board
+
+  sound-name-prefix: true
+
+  nvmem-layout:
+    $ref: /schemas/nvmem/layouts/nvmem-layout.yaml#
+    description:
+      Cells in the multiple time programmable memory (32 bytes), such as the
+      resistance of the speaker
+
+required:
+  - compatible
+  - reg
+  - '#sound-dai-cells'
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        audio-codec@34 {
+            compatible = "nxp,tfa9874";
+            reg = <0x34>;
+            #sound-dai-cells = <0>;
+            reset-gpios = <&tlmm 114 GPIO_ACTIVE_HIGH>;
+            firmware-name = "qcom/sm8250/xiaomi/munch/tfa98xx.cnt";
+            sound-name-prefix = "Top";
+
+            nvmem-layout {
+                compatible = "fixed-layout";
+                #address-cells = <1>;
+                #size-cells = <1>;
+
+                re25@a {
+                    reg = <0xa 0x2>;
+                };
+            };
+        };
+    };
