@@ -1082,6 +1082,7 @@ config CHARGER_QCOM_SMB2
 	tristate "Qualcomm SMB2 and SMB5 charger driver"
 	depends on MFD_SPMI_PMIC
 	depends on IIO
+	depends on EXTCON
 	help
 	  Say Y here to enable the Qualcomm PMIC charger driver. This adds
 	  support for the SMB2 and SMB5 switch-mode battery chargers found
