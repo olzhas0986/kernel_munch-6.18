@@ -144,6 +144,10 @@ properties:
     minItems: 2
     maxItems: 18
 
+  extcon:
+    maxItems: 1
+    description: Reports whether a USB host is connected
+
   qcom,select-utmi-as-pipe-clk:
     description:
       If present, disable USB3 pipe_clk requirement.
