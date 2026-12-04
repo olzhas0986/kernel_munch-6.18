@@ -28,11 +28,17 @@
 #define AFE_PORT_CMD_DEVICE_START	0x000100E5
 #define AFE_PORT_CMD_DEVICE_STOP	0x000100E6
 #define AFE_PORT_CMD_SET_PARAM_V2	0x000100EF
+#define AFE_PORT_CMD_SET_PARAM_V3	0x000100FA
 #define AFE_SVC_CMD_SET_PARAM		0x000100f3
 #define AFE_PORT_CMDRSP_GET_PARAM_V2	0x00010106
 #define AFE_PARAM_ID_HDMI_CONFIG	0x00010210
 #define AFE_MODULE_AUDIO_DEV_INTERFACE	0x0001020C
 #define AFE_MODULE_TDM			0x0001028A
+#define AFE_MODULE_FEEDBACK		0x00010257
+
+#define AFE_PARAM_ID_FEEDBACK_PATH_CFG	0x0001022C
+#define AFE_PARAM_ID_SET_TOPOLOGY	0x0001025A
+#define AFE_PARAM_ID_DEREGISTER_TOPOLOGY 0x000102E8
 
 #define AFE_PARAM_ID_CDC_SLIMBUS_SLAVE_CFG 0x00010235
 #define AFE_PARAM_ID_USB_AUDIO_DEV_PARAMS    0x000102A5
@@ -415,6 +421,27 @@ struct afe_port_cmd_set_param_v2 {
 	u32 mem_map_handle;
 } __packed;
 
+struct afe_port_cmd_set_param_v3 {
+	u16 port_id;
+	u16 reserved;
+	u32 payload_address_lsw;
+	u32 payload_address_msw;
+	u32 mem_map_handle;
+	u32 payload_size;
+} __packed;
+
+struct afe_param_id_set_topology {
+	u32 minor_version;
+	u32 topology_id;
+} __packed;
+
+struct afe_param_id_feedback_path_cfg {
+	u32 minor_version;
+	s32 dst_port_id;
+	s32 num_channels;
+	s32 chan_info[4];
+} __packed;
+
 struct afe_param_id_hdmi_multi_chan_audio_cfg {
 	u32 hdmi_cfg_minor_version;
 	u16 datatype;
@@ -641,6 +668,7 @@ struct q6afe_port {
 	struct q6afe *afe;
 	struct kref refcount;
 	struct list_head node;
+	u32 next_topology;
 };
 
 struct afe_cmd_remote_lpass_core_hw_vote_request {
@@ -979,6 +1007,7 @@ static int q6afe_callback(struct apr_device *adev, struct apr_resp_pkt *data)
 		}
 		switch (res->opcode) {
 		case AFE_PORT_CMD_SET_PARAM_V2:
+		case AFE_PORT_CMD_SET_PARAM_V3:
 		case AFE_PORT_CMD_DEVICE_STOP:
 		case AFE_PORT_CMD_DEVICE_START:
 		case AFE_SVC_CMD_SET_PARAM:
@@ -1173,6 +1202,136 @@ static int q6afe_port_set_param_v2(struct q6afe_port *port, void *data,
 	kfree(pkt);
 	return ret;
 }
+
+/**
+ * q6afe_port_set_params() - Set parameters of the modules on an afe port.
+ *
+ * @port: Instance of afe port
+ * @params: one or more parameters, each a struct q6afe_param followed by its
+ *	    data, padded to four bytes
+ * @size: size of all of them
+ *
+ * The DSP keeps parameters of modules that do not exist yet for the next start
+ * of the port.
+ *
+ * Return: zero on success and error code on failure
+ */
+int q6afe_port_set_params(struct q6afe_port *port, const void *params,
+			  size_t size)
+{
+	struct afe_port_cmd_set_param_v3 *param;
+	struct q6afe *afe = port->afe;
+	struct apr_pkt *pkt;
+	int ret, pkt_size = APR_HDR_SIZE + sizeof(*param) + size;
+
+	void *p __free(kfree) = kzalloc(pkt_size, GFP_KERNEL);
+	if (!p)
+		return -ENOMEM;
+
+	pkt = p;
+	param = p + APR_HDR_SIZE;
+	memcpy(p + APR_HDR_SIZE + sizeof(*param), params, size);
+
+	pkt->hdr.hdr_field = APR_HDR_FIELD(APR_MSG_TYPE_SEQ_CMD,
+					   APR_HDR_LEN(APR_HDR_SIZE),
+					   APR_PKT_VER);
+	pkt->hdr.pkt_size = pkt_size;
+	pkt->hdr.token = port->token;
+	pkt->hdr.opcode = AFE_PORT_CMD_SET_PARAM_V3;
+
+	param->port_id = port->id;
+	param->payload_size = size;
+
+	ret = afe_apr_send_pkt(afe, pkt, port, AFE_PORT_CMD_SET_PARAM_V3);
+	if (ret)
+		dev_err(afe->dev, "failed to set parameters of port 0x%x: %d\n",
+			port->id, ret);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(q6afe_port_set_params);
+
+static int q6afe_port_set_one_param(struct q6afe_port *port, u32 module_id,
+				    u32 param_id, const void *data, size_t size)
+{
+	struct q6afe_param *param;
+
+	void *p __free(kfree) = kzalloc(sizeof(*param) + size, GFP_KERNEL);
+	if (!p)
+		return -ENOMEM;
+
+	param = p;
+	param->module_id = cpu_to_le32(module_id);
+	param->param_id = cpu_to_le32(param_id);
+	param->param_size = cpu_to_le32(size);
+	if (size)
+		memcpy(p + sizeof(*param), data, size);
+
+	return q6afe_port_set_params(port, p, sizeof(*param) + size);
+}
+
+/**
+ * q6afe_port_set_topology() - Choose the modules a port runs from its next start.
+ *
+ * @port: Instance of afe port, stopped
+ * @topology_id: id of the topology
+ *
+ * The topology lasts for one start: set it and its parameters again before the
+ * next one.
+ *
+ * Return: zero on success and error code on failure
+ */
+int q6afe_port_set_topology(struct q6afe_port *port, u32 topology_id)
+{
+	struct afe_param_id_set_topology topology = {
+		.minor_version = 1,
+		.topology_id = topology_id,
+	};
+	int ret;
+
+	/* The DSP refuses a second topology for the same start */
+	if (port->next_topology == topology_id)
+		return 0;
+
+	ret = q6afe_port_set_one_param(port, AFE_MODULE_AUDIO_DEV_INTERFACE,
+				       AFE_PARAM_ID_DEREGISTER_TOPOLOGY, NULL, 0);
+	if (ret)
+		return ret;
+
+	ret = q6afe_port_set_one_param(port, AFE_MODULE_AUDIO_DEV_INTERFACE,
+				       AFE_PARAM_ID_SET_TOPOLOGY, &topology,
+				       sizeof(topology));
+	if (ret)
+		return ret;
+
+	port->next_topology = topology_id;
+
+	return 0;
+}
+EXPORT_SYMBOL_GPL(q6afe_port_set_topology);
+
+/**
+ * q6afe_port_set_feedback() - Let a playback port see what its speakers do.
+ *
+ * @tx: capture port with the measurements of two speakers, stopped
+ * @rx: playback port that uses them
+ *
+ * Return: zero on success and error code on failure
+ */
+int q6afe_port_set_feedback(struct q6afe_port *tx, struct q6afe_port *rx)
+{
+	struct afe_param_id_feedback_path_cfg cfg = {
+		.minor_version = 1,
+		.dst_port_id = rx->id,
+		.num_channels = 2,
+		.chan_info = { 1, 2 },
+	};
+
+	return q6afe_port_set_one_param(tx, AFE_MODULE_FEEDBACK,
+					AFE_PARAM_ID_FEEDBACK_PATH_CFG, &cfg,
+					sizeof(cfg));
+}
+EXPORT_SYMBOL_GPL(q6afe_port_set_feedback);
 
 static int q6afe_port_set_lpass_clock(struct q6afe_port *port,
 				 struct afe_clk_cfg *cfg)
@@ -1723,6 +1882,8 @@ int q6afe_port_start(struct q6afe_port *port)
 	if (ret)
 		dev_err(afe->dev, "AFE enable for port 0x%x failed %d\n",
 			port_id, ret);
+	else
+		port->next_topology = 0;
 
 	kfree(pkt);
 	return ret;

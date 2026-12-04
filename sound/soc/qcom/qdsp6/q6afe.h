@@ -243,12 +243,25 @@ struct q6afe_port_config {
 	struct q6afe_usb_cfg usb_audio;
 };
 
+/* Parameter of a module on a port, followed by its data */
+struct q6afe_param {
+	__le32 module_id;
+	__le16 instance_id;
+	__le16 reserved;
+	__le32 param_id;
+	__le32 param_size;
+};
+
 struct q6afe_port;
 
 struct q6afe_port *q6afe_port_get_from_id(struct device *dev, int id);
 int q6afe_port_start(struct q6afe_port *port);
 int q6afe_port_stop(struct q6afe_port *port);
 void q6afe_port_put(struct q6afe_port *port);
+int q6afe_port_set_params(struct q6afe_port *port, const void *params,
+			  size_t size);
+int q6afe_port_set_topology(struct q6afe_port *port, u32 topology_id);
+int q6afe_port_set_feedback(struct q6afe_port *tx, struct q6afe_port *rx);
 int q6afe_get_port_id(int index);
 void q6afe_usb_port_prepare(struct q6afe_port *port,
 			    struct q6afe_usb_cfg *cfg);

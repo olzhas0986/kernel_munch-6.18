@@ -2,6 +2,7 @@
 // Copyright (c) 2011-2017, The Linux Foundation. All rights reserved.
 // Copyright (c) 2018, Linaro Limited
 
+#include <linux/cleanup.h>
 #include <linux/slab.h>
 #include <linux/wait.h>
 #include <linux/kernel.h>
@@ -22,6 +23,9 @@
 #define AVCS_GET_VERSIONS_RSP   0x00012906
 #define AVCS_CMD_GET_FWK_VERSION	0x001292c
 #define AVCS_CMDRSP_GET_FWK_VERSION	0x001292d
+#define AVCS_CMD_REGISTER_TOPOLOGIES	0x00012923
+#define AVCS_CMD_DEREGISTER_TOPOLOGIES	0x0001292a
+#define AVCS_MODE_DEREGISTER_ALL_CUSTOM_TOPOLOGIES	2
 
 struct avcs_svc_info {
 	uint32_t service_id;
@@ -50,12 +54,22 @@ struct avcs_cmdrsp_get_fwk_version {
 	struct avcs_svc_api_info svc_api_info[];
 } __packed;
 
+/* The data follows the command if there is no memory map handle */
+struct avcs_cmd_topologies {
+	u32 payload_addr_lsw;
+	u32 payload_addr_msw;
+	u32 mem_map_handle;
+	u32 payload_size;
+	u32 payload[];
+} __packed;
+
 struct q6core {
 	struct apr_device *adev;
 	wait_queue_head_t wait;
 	uint32_t avcs_state;
 	struct mutex lock;
 	bool resp_received;
+	u32 topologies_status;
 	uint32_t num_services;
 	struct avcs_cmdrsp_get_fwk_version *fwk_version;
 	struct avcs_cmdrsp_get_version *svc_version;
@@ -91,6 +105,11 @@ static int q6core_callback(struct apr_device *adev, struct apr_resp_pkt *data)
 		case AVCS_CMD_ADSP_EVENT_GET_STATE:
 			if (result->status == ADSP_EUNSUPPORTED)
 				core->get_state_supported = false;
+			core->resp_received = true;
+			break;
+		case AVCS_CMD_REGISTER_TOPOLOGIES:
+		case AVCS_CMD_DEREGISTER_TOPOLOGIES:
+			core->topologies_status = result->status;
 			core->resp_received = true;
 			break;
 		}
@@ -324,6 +343,73 @@ bool q6core_is_adsp_ready(void)
 	return ret;
 }
 EXPORT_SYMBOL_GPL(q6core_is_adsp_ready);
+
+static int q6core_send_topologies(struct q6core *core, u32 opcode,
+				  u32 payload_size, const void *data,
+				  size_t size)
+{
+	struct avcs_cmd_topologies *cmd;
+	struct apr_pkt *pkt;
+	int pkt_size = APR_HDR_SIZE + sizeof(*cmd) + size;
+	int rc;
+
+	void *p __free(kfree) = kzalloc(pkt_size, GFP_KERNEL);
+	if (!p)
+		return -ENOMEM;
+
+	pkt = p;
+	cmd = p + APR_HDR_SIZE;
+
+	pkt->hdr.hdr_field = APR_HDR_FIELD(APR_MSG_TYPE_SEQ_CMD,
+					   APR_HDR_LEN(APR_HDR_SIZE),
+					   APR_PKT_VER);
+	pkt->hdr.pkt_size = pkt_size;
+	pkt->hdr.opcode = opcode;
+	cmd->payload_size = payload_size;
+	memcpy(cmd->payload, data, size);
+
+	core->resp_received = false;
+	rc = apr_send_pkt(core->adev, pkt);
+	if (rc < 0)
+		return rc;
+
+	if (!wait_event_timeout(core->wait, core->resp_received,
+				msecs_to_jiffies(ADSP_STATE_READY_TIMEOUT_MS)))
+		return -ETIMEDOUT;
+
+	core->resp_received = false;
+
+	return core->topologies_status ? -EINVAL : 0;
+}
+
+/**
+ * q6core_set_custom_topologies() - Tell the DSP about custom topologies.
+ *
+ * @data: topology definitions, in the layout the DSP expects
+ * @size: size of the definitions, a multiple of four bytes
+ *
+ * The DSP accepts one set of definitions, which replaces the previous one. It
+ * is lost when the DSP restarts.
+ *
+ * Return: zero on success and error code on failure
+ */
+int q6core_set_custom_topologies(const void *data, size_t size)
+{
+	u32 mode = AVCS_MODE_DEREGISTER_ALL_CUSTOM_TOPOLOGIES;
+
+	if (!g_core)
+		return -EPROBE_DEFER;
+
+	guard(mutex)(&g_core->lock);
+
+	/* There may be nothing to remove */
+	q6core_send_topologies(g_core, AVCS_CMD_DEREGISTER_TOPOLOGIES, 0,
+			       &mode, sizeof(mode));
+
+	return q6core_send_topologies(g_core, AVCS_CMD_REGISTER_TOPOLOGIES,
+				      size, data, size);
+}
+EXPORT_SYMBOL_GPL(q6core_set_custom_topologies);
 
 static int q6core_probe(struct apr_device *adev)
 {
