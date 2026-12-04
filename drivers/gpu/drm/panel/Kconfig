@@ -1147,6 +1147,20 @@ config DRM_PANEL_WIDECHIPS_WS2401
 	  480x800 display controller used in panels such as Samsung LMS380KF01.
 	  This display is used in the Samsung Galaxy Ace 2 GT-I8160 (Codina).
 
+config DRM_PANEL_XIAOMI_MUNCH_L11R
+	tristate "Xiaomi POCO F4 panel"
+	depends on OF
+	depends on DRM_MIPI_DSI
+	depends on BACKLIGHT_CLASS_DEVICE
+	select DRM_DISPLAY_DSC_HELPER
+	select DRM_DISPLAY_HELPER
+	help
+	  Say Y or M here to support the 1080x2400 AMOLED panel of the Xiaomi
+	  POCO F4, a DSI command mode panel with Display Stream Compression.
+
+	  To compile this driver as a module, choose M here: the module will
+	  be called panel-xiaomi-munch-l11r.
+
 config DRM_PANEL_XINPENG_XPP055C272
 	tristate "Xinpeng XPP055C272 panel driver"
 	depends on OF
