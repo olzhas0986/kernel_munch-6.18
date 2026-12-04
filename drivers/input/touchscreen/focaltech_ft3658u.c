@@ -283,6 +283,7 @@ static void ft3658u_report(struct ft3658u *ts, const u8 *report)
 {
 	const u8 *p = report + FT3658U_CONTACTS_POS;
 	const u8 *end = report + FT3658U_REPORT_LEN;
+	unsigned int min_y = input_abs_get_min(ts->input, ABS_MT_POSITION_Y);
 
 	for (; p < end; p += FT3658U_CONTACT_LEN) {
 		unsigned int event = p[0] >> 6, id = p[2] >> 4, x, y;
@@ -298,7 +299,8 @@ static void ft3658u_report(struct ft3658u *ts, const u8 *report)
 		input_mt_slot(ts->input, id);
 		input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, true);
 		touchscreen_report_pos(ts->input, &ts->prop,
-				       min(x, ts->prop.max_x), min(y, ts->prop.max_y),
+				       min(x, ts->prop.max_x),
+				       clamp(y, min_y, ts->prop.max_y),
 				       true);
 	}
 
