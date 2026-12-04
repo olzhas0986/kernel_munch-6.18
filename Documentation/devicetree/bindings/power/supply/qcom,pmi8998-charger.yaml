@@ -45,6 +45,12 @@ properties:
 
   monitored-battery: true
 
+  qcom,battery-gauge:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description:
+      Fuel gauge that measures the temperature of the battery, for limits that
+      depend on it
+
 required:
   - compatible
   - reg
