@@ -15,3 +15,14 @@ config MHI_BUS_LOOPBACK
 
 	  To compile this driver as a module, choose M here. The module
 	  will be called mhi_loopback.
+
+config MHI_SAHARA_CDEV
+	tristate "Character devices for MHI Sahara and EFS channels"
+	depends on MHI_BUS
+	help
+	  Expose the SAHARA and EFS channels of a modem without flash, such
+	  as the SDX55M of some phones, as /dev/mhi_sahara and /dev/mhi_efs.
+	  Userspace needs them to load the modem and to store its settings.
+
+	  To compile this driver as a module, choose M here: the module will
+	  be called mhi_sahara_cdev.
