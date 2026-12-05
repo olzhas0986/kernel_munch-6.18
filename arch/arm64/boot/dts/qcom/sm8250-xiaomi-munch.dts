@@ -13,8 +13,10 @@
 #include <dt-bindings/leds/common.h>
 #include <dt-bindings/media/video-interfaces.h>
 #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+#include <dt-bindings/soc/qcom,apr.h>
 #include <dt-bindings/sound/qcom,q6afe.h>
 #include <dt-bindings/sound/qcom,q6asm.h>
+#include <dt-bindings/sound/qcom,q6voice.h>
 #include <dt-bindings/spmi/spmi.h>
 #include "sm8250.dtsi"
 #include "pm8150.dtsi"
@@ -310,6 +312,14 @@
 
 			codec {
 				sound-dai = <&wcd938x 1>, <&swr2 0>, <&txmacro 0>;
+			};
+		};
+
+		voice-dai-link {
+			link-name = "CS-Voice";
+
+			cpu {
+				sound-dai = <&q6voicedai CS_VOICE>;
 			};
 		};
 
@@ -994,6 +1004,35 @@
 &pon_resin {
 	linux,code = <KEY_VOLUMEDOWN>;
 	status = "okay";
+};
+
+/* Voice services of the ADSP; calls of the SDX55 go through a mailbox */
+&{/soc@0/remoteproc@17300000/glink-edge/apr} {
+	q6mvm: apr-service@9 {
+		compatible = "qcom,q6mvm";
+		reg = <APR_SVC_ADSP_MVM>;
+
+		q6voicedai: dais {
+			compatible = "qcom,q6voice-dais";
+			#sound-dai-cells = <1>;
+		};
+
+		voice-mailbox {
+			compatible = "qcom,q6voice-mailbox";
+			iommus = <&apps_smmu 0x1801 0x0>;
+			qcom,pcie = <&pcie2>;
+		};
+	};
+
+	q6cvs: apr-service@a {
+		compatible = "qcom,q6cvs";
+		reg = <APR_SVC_ADSP_CVS>;
+	};
+
+	q6cvp: apr-service@b {
+		compatible = "qcom,q6cvp";
+		reg = <APR_SVC_ADSP_CVP>;
+	};
 };
 
 &q6afedai {
