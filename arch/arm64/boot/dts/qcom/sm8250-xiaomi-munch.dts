@@ -1020,7 +1020,6 @@
 		voice-mailbox {
 			compatible = "qcom,q6voice-mailbox";
 			iommus = <&apps_smmu 0x1801 0x0>;
-			qcom,pcie = <&pcie2>;
 		};
 	};
 

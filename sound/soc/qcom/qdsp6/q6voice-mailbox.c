@@ -5,17 +5,19 @@
  * The ADSP and the modem exchange voice packets in a buffer in the memory of
  * the host. The buffer is mapped for the ADSP (through the audio stream ID of
  * the SMMU) and for the modem (through the SMMU of its PCIe controller), and
- * the ADSP is told both addresses before a call starts.
+ * the ADSP is told both addresses as soon as the modem offers its voice
+ * channel, before any call.
  */
 
 #include <linux/dma-mapping.h>
 #include <linux/gfp.h>
+#include <linux/mhi.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
-#include <linux/pci.h>
 #include <linux/platform_device.h>
 #include <linux/sizes.h>
+#include <linux/workqueue.h>
 #include "q6voice-common.h"
 #include "q6voice-mailbox.h"
 
@@ -33,136 +35,145 @@ struct vss_ipktexg_cmd_set_mailbox_memory_config {
 
 struct q6voice_mailbox {
 	struct device *dev;
-	struct device_node *pcie;
 	struct page *pages;
 	dma_addr_t adsp_addr;
 	u64 sid_bits;
-
-	/* The modem the buffer is mapped for, if any */
-	struct pci_dev *pdev;
-	dma_addr_t pcie_addr;
-
-	struct notifier_block nb;
 };
 
-/* Protects mailbox and its modem */
+/* Protects everything below */
 static DEFINE_MUTEX(mailbox_lock);
 static struct q6voice_mailbox *mailbox;
+/* The voice channel of the modem and the buffer mapped for it */
+static struct mhi_device *voice_mhi;
+static dma_addr_t pcie_addr;
+static bool configured;
 
-static bool q6voice_mailbox_is_modem(struct q6voice_mailbox *mb,
-				     struct pci_dev *pdev)
+static void q6voice_mailbox_work_fn(struct work_struct *work);
+static DECLARE_WORK(mailbox_work, q6voice_mailbox_work_fn);
+
+static void q6voice_mailbox_unmap(void)
 {
-	struct pci_host_bridge *bridge;
-
-	if (pci_is_bridge(pdev))
-		return false;
-
-	bridge = pci_find_host_bridge(pdev->bus);
-	return bridge && bridge->dev.parent &&
-	       bridge->dev.parent->of_node == mb->pcie;
-}
-
-static void q6voice_mailbox_unmap(struct q6voice_mailbox *mb)
-{
-	if (!mb->pdev)
+	if (!pcie_addr)
 		return;
 
-	dma_unmap_page(&mb->pdev->dev, mb->pcie_addr, MAILBOX_SIZE,
-		       DMA_BIDIRECTIONAL);
-	pci_dev_put(mb->pdev);
-	mb->pdev = NULL;
+	dma_unmap_page(voice_mhi->mhi_cntrl->cntrl_dev, pcie_addr,
+		       MAILBOX_SIZE, DMA_BIDIRECTIONAL);
+	pcie_addr = 0;
 }
 
-static int q6voice_mailbox_map(struct q6voice_mailbox *mb)
-{
-	struct pci_dev *pdev = NULL;
-
-	if (mb->pdev)
-		return 0;
-
-	for_each_pci_dev(pdev) {
-		if (q6voice_mailbox_is_modem(mb, pdev) && pdev->dev.driver)
-			break;
-	}
-	if (!pdev)
-		return -ENODEV;
-
-	mb->pcie_addr = dma_map_page(&pdev->dev, mb->pages, 0, MAILBOX_SIZE,
-				     DMA_BIDIRECTIONAL);
-	if (dma_mapping_error(&pdev->dev, mb->pcie_addr)) {
-		pci_dev_put(pdev);
-		return -ENOMEM;
-	}
-
-	mb->pdev = pdev;
-	dev_dbg(mb->dev, "mapped for %s at %pad\n", pci_name(pdev),
-		&mb->pcie_addr);
-	return 0;
-}
-
-/**
- * q6voice_mailbox_setup() - Share the voice mailbox with ADSP and modem
- *
- * Return: 1 if the mailbox was set up, 0 if there is no external modem,
- * or a negative error code.
- */
-int q6voice_mailbox_setup(void)
+/* Called with mailbox_lock held */
+static int q6voice_mailbox_configure(void)
 {
 	struct vss_ipktexg_cmd_set_mailbox_memory_config cmd = {};
-	struct q6voice_mailbox *mb;
+	struct q6voice_mailbox *mb = mailbox;
+	struct device *pdev;
 	int ret;
 
-	mutex_lock(&mailbox_lock);
-	mb = mailbox;
-	if (!mb) {
-		ret = 0;
-		goto out;
-	}
+	if (!mb || !voice_mhi)
+		return -ENODEV;
+	if (configured)
+		return 0;
 
-	ret = q6voice_mailbox_map(mb);
-	if (ret) {
-		dev_err(mb->dev, "modem not found: %d\n", ret);
-		goto out;
+	if (!pcie_addr) {
+		pdev = voice_mhi->mhi_cntrl->cntrl_dev;
+		pcie_addr = dma_map_page(pdev, mb->pages, 0, MAILBOX_SIZE,
+					 DMA_BIDIRECTIONAL);
+		if (dma_mapping_error(pdev, pcie_addr)) {
+			pcie_addr = 0;
+			return -ENOMEM;
+		}
 	}
 
 	cmd.hdr.pkt_size = sizeof(cmd);
 	cmd.hdr.opcode = VSS_IPKTEXG_CMD_SET_MAILBOX_MEMORY_CONFIG;
 	cmd.adsp_addr = mb->adsp_addr | mb->sid_bits;
-	cmd.pcie_addr = mb->pcie_addr;
+	cmd.pcie_addr = pcie_addr;
 	cmd.size = MAILBOX_SIZE;
 
 	ret = q6voice_common_command(Q6VOICE_SERVICE_MVM, Q6VOICE_PATH_VOICE,
 				     &cmd.hdr);
 	if (ret) {
 		dev_err(mb->dev, "failed to set mailbox: %d\n", ret);
-		goto out;
+		return ret;
 	}
 
+	configured = true;
 	dev_info(mb->dev, "mailbox at %#llx (ADSP), %#llx (PCIe)\n",
-		cmd.adsp_addr, cmd.pcie_addr);
-	ret = 1;
-out:
+		 cmd.adsp_addr, cmd.pcie_addr);
+
+	return 0;
+}
+
+static void q6voice_mailbox_work_fn(struct work_struct *work)
+{
+	mutex_lock(&mailbox_lock);
+	q6voice_mailbox_configure();
 	mutex_unlock(&mailbox_lock);
+}
+
+/**
+ * q6voice_mailbox_setup() - Make sure the ADSP knows the voice mailbox
+ *
+ * Return: 1 if there is an external modem with a mailbox, 0 if there is no
+ * external modem, or a negative error code.
+ */
+int q6voice_mailbox_setup(void)
+{
+	int ret;
+
+	mutex_lock(&mailbox_lock);
+	if (!mailbox)
+		ret = 0;
+	else
+		ret = q6voice_mailbox_configure() ?: 1;
+	mutex_unlock(&mailbox_lock);
+
 	return ret;
 }
 EXPORT_SYMBOL_GPL(q6voice_mailbox_setup);
 
-static int q6voice_mailbox_pci_notify(struct notifier_block *nb,
-				      unsigned long action, void *data)
+static int q6voice_mailbox_mhi_probe(struct mhi_device *mhi_dev,
+				     const struct mhi_device_id *id)
 {
-	struct q6voice_mailbox *mb = container_of(nb, struct q6voice_mailbox, nb);
-	struct device *dev = data;
-
-	if (action != BUS_NOTIFY_UNBIND_DRIVER && action != BUS_NOTIFY_DEL_DEVICE)
-		return NOTIFY_DONE;
-
 	mutex_lock(&mailbox_lock);
-	if (mb->pdev && &mb->pdev->dev == dev)
-		q6voice_mailbox_unmap(mb);
+	if (voice_mhi) {
+		mutex_unlock(&mailbox_lock);
+		return -EBUSY;
+	}
+	voice_mhi = mhi_dev;
+	configured = false;
 	mutex_unlock(&mailbox_lock);
 
-	return NOTIFY_OK;
+	schedule_work(&mailbox_work);
+
+	return 0;
 }
+
+static void q6voice_mailbox_mhi_remove(struct mhi_device *mhi_dev)
+{
+	cancel_work_sync(&mailbox_work);
+
+	mutex_lock(&mailbox_lock);
+	if (voice_mhi == mhi_dev) {
+		q6voice_mailbox_unmap();
+		voice_mhi = NULL;
+		configured = false;
+	}
+	mutex_unlock(&mailbox_lock);
+}
+
+static const struct mhi_device_id q6voice_mailbox_mhi_ids[] = {
+	{ .chan = "AUDIO_VOICE_0" },
+	{}
+};
+MODULE_DEVICE_TABLE(mhi, q6voice_mailbox_mhi_ids);
+
+static struct mhi_driver q6voice_mailbox_mhi_driver = {
+	.id_table = q6voice_mailbox_mhi_ids,
+	.probe = q6voice_mailbox_mhi_probe,
+	.remove = q6voice_mailbox_mhi_remove,
+	.driver.name = "q6voice-mailbox",
+};
 
 static int q6voice_mailbox_probe(struct platform_device *pdev)
 {
@@ -184,19 +195,13 @@ static int q6voice_mailbox_probe(struct platform_device *pdev)
 	of_node_put(args.np);
 	mb->sid_bits = (u64)(args.args[0] & SID_MASK) << 32;
 
-	mb->pcie = of_parse_phandle(dev->of_node, "qcom,pcie", 0);
-	if (!mb->pcie)
-		return dev_err_probe(dev, -EINVAL, "no PCIe controller\n");
-
 	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));
 	if (ret)
-		goto err_node;
+		return ret;
 
 	mb->pages = alloc_pages(GFP_KERNEL | __GFP_ZERO, get_order(MAILBOX_SIZE));
-	if (!mb->pages) {
-		ret = -ENOMEM;
-		goto err_node;
-	}
+	if (!mb->pages)
+		return -ENOMEM;
 
 	mb->adsp_addr = dma_map_page(dev, mb->pages, 0, MAILBOX_SIZE,
 				     DMA_BIDIRECTIONAL);
@@ -205,31 +210,26 @@ static int q6voice_mailbox_probe(struct platform_device *pdev)
 		goto err_pages;
 	}
 
-	mb->nb.notifier_call = q6voice_mailbox_pci_notify;
-	ret = bus_register_notifier(&pci_bus_type, &mb->nb);
-	if (ret)
-		goto err_unmap;
-
 	mutex_lock(&mailbox_lock);
 	if (mailbox) {
 		mutex_unlock(&mailbox_lock);
 		ret = -EBUSY;
-		goto err_notifier;
+		goto err_unmap;
 	}
 	mailbox = mb;
+	/* A new ADSP has to hear about the mailbox again */
+	configured = false;
 	mutex_unlock(&mailbox_lock);
 
 	platform_set_drvdata(pdev, mb);
+	schedule_work(&mailbox_work);
+
 	return 0;
 
-err_notifier:
-	bus_unregister_notifier(&pci_bus_type, &mb->nb);
 err_unmap:
 	dma_unmap_page(dev, mb->adsp_addr, MAILBOX_SIZE, DMA_BIDIRECTIONAL);
 err_pages:
 	__free_pages(mb->pages, get_order(MAILBOX_SIZE));
-err_node:
-	of_node_put(mb->pcie);
 	return ret;
 }
 
@@ -237,16 +237,17 @@ static void q6voice_mailbox_remove(struct platform_device *pdev)
 {
 	struct q6voice_mailbox *mb = platform_get_drvdata(pdev);
 
-	bus_unregister_notifier(&pci_bus_type, &mb->nb);
+	cancel_work_sync(&mailbox_work);
 
 	mutex_lock(&mailbox_lock);
+	if (voice_mhi)
+		q6voice_mailbox_unmap();
 	mailbox = NULL;
-	q6voice_mailbox_unmap(mb);
+	configured = false;
 	mutex_unlock(&mailbox_lock);
 
 	dma_unmap_page(&pdev->dev, mb->adsp_addr, MAILBOX_SIZE, DMA_BIDIRECTIONAL);
 	__free_pages(mb->pages, get_order(MAILBOX_SIZE));
-	of_node_put(mb->pcie);
 }
 
 static const struct of_device_id q6voice_mailbox_of_match[] = {
@@ -263,7 +264,29 @@ static struct platform_driver q6voice_mailbox_driver = {
 		.of_match_table = q6voice_mailbox_of_match,
 	},
 };
-module_platform_driver(q6voice_mailbox_driver);
+
+static int __init q6voice_mailbox_init(void)
+{
+	int ret;
+
+	ret = platform_driver_register(&q6voice_mailbox_driver);
+	if (ret)
+		return ret;
+
+	ret = mhi_driver_register(&q6voice_mailbox_mhi_driver);
+	if (ret)
+		platform_driver_unregister(&q6voice_mailbox_driver);
+
+	return ret;
+}
+module_init(q6voice_mailbox_init);
+
+static void __exit q6voice_mailbox_exit(void)
+{
+	mhi_driver_unregister(&q6voice_mailbox_mhi_driver);
+	platform_driver_unregister(&q6voice_mailbox_driver);
+}
+module_exit(q6voice_mailbox_exit);
 
 MODULE_DESCRIPTION("Q6Voice mailbox of an external modem");
 MODULE_LICENSE("GPL");
