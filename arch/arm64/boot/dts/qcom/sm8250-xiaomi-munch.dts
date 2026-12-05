@@ -1176,6 +1176,11 @@
 	status = "okay";
 };
 
+&venus {
+	firmware-name = "qcom/sm8250/xiaomi/munch/venus.mbn";
+	status = "okay";
+};
+
 &tlmm {
 	/* Used by the secure world, reading them aborts */
 	gpio-reserved-ranges = <28 4>, <40 4>;
