@@ -56,6 +56,8 @@ struct tfadsp_re25_param {
 
 struct q6afe_dai_spkr {
 	const struct firmware *fw;
+	/* the DSP did not take the topologies yet */
+	bool topologies_pending;
 	struct q6afe_port *tx_port;
 	u32 tx_id;
 	struct tfadsp_re25_param re25;
@@ -459,6 +461,14 @@ static int q6afe_spkr_start(struct q6afe_dai_data *dai_data, int id)
 		return -ENOENT;
 
 	fw = (const void *)spkr->fw->data;
+
+	if (spkr->topologies_pending) {
+		ret = q6core_set_custom_topologies(fw->data,
+						   le32_to_cpu(fw->topologies_size));
+		if (ret)
+			return ret;
+		spkr->topologies_pending = false;
+	}
 	rx_params = fw->data + le32_to_cpu(fw->topologies_size);
 	tx_params = rx_params + le32_to_cpu(fw->rx_params_size);
 
@@ -1188,10 +1198,19 @@ static int q6afe_spkr_load(struct device *dev, struct q6afe_dai_spkr *spkr,
 	if (size != fw->size - sizeof(*hdr))
 		return -EINVAL;
 
+	/*
+	 * The DSP may refuse them while it is still starting up: try again
+	 * when the port starts.
+	 */
 	ret = q6core_set_custom_topologies(hdr->data,
 					   le32_to_cpu(hdr->topologies_size));
-	if (ret)
+	if (ret == -EPROBE_DEFER)
 		return ret;
+	if (ret) {
+		dev_info(dev, "topologies not taken yet (%d), retrying at start\n",
+			 ret);
+		spkr->topologies_pending = true;
+	}
 
 	spkr->fw = fw;
 
