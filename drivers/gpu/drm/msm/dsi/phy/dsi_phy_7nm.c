@@ -84,6 +84,11 @@ struct dsi_pll_7nm {
 
 	u64 vco_current_rate;
 
+	/* the PLL registers have been programmed for vco_current_rate */
+	bool vco_programmed;
+	/* prepare left the PLL off, so unprepare has nothing to undo */
+	bool prepare_skipped;
+
 	/* protects REG_DSI_7nm_PHY_CMN_CLK_CFG0 register */
 	spinlock_t postdiv_lock;
 
@@ -355,6 +360,7 @@ static int dsi_pll_7nm_vco_set_rate(struct clk_hw *hw, unsigned long rate,
 	    parent_rate);
 
 	pll_7nm->vco_current_rate = rate;
+	pll_7nm->vco_programmed = true;
 
 	dsi_pll_setup_config(&config);
 
@@ -493,6 +499,19 @@ static int dsi_pll_7nm_vco_prepare(struct clk_hw *hw)
 	struct dsi_pll_7nm *pll_7nm = to_pll_7nm(hw);
 	int rc;
 
+	/*
+	 * The clock core prepares the PLL as a parent while it reparents the
+	 * orphaned pixel clock source of the display clock controller
+	 * (CLK_OPS_PARENT_ENABLE) during dsi_phy_driver_probe(). No rate has
+	 * been programmed then and the PLL cannot lock; the failed prepare is
+	 * followed by an unbalanced disable. Leave the PLL off until a rate
+	 * has been set.
+	 */
+	if (!pll_7nm->vco_programmed) {
+		pll_7nm->prepare_skipped = true;
+		return 0;
+	}
+
 	dsi_pll_enable_pll_bias(pll_7nm);
 	if (pll_7nm->slave)
 		dsi_pll_enable_pll_bias(pll_7nm->slave);
@@ -545,6 +564,11 @@ static void dsi_pll_disable_sub(struct dsi_pll_7nm *pll)
 static void dsi_pll_7nm_vco_unprepare(struct clk_hw *hw)
 {
 	struct dsi_pll_7nm *pll_7nm = to_pll_7nm(hw);
+
+	if (pll_7nm->prepare_skipped) {
+		pll_7nm->prepare_skipped = false;
+		return;
+	}
 
 	/*
 	 * To avoid any stray glitches while abruptly powering down the PLL
@@ -890,6 +914,8 @@ static int dsi_pll_7nm_init(struct msm_dsi_phy *phy)
 	 */
 	if (!dsi_pll_7nm_vco_recalc_rate(&pll_7nm->clk_hw, VCO_REF_CLK_RATE))
 		pll_7nm->vco_current_rate = pll_7nm->phy->cfg->min_pll_rate;
+	else
+		pll_7nm->vco_programmed = true;	/* left running by the bootloader */
 
 	return 0;
 }
