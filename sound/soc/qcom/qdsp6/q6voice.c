@@ -12,6 +12,7 @@
 #include "q6cvs.h"
 #include "q6mvm.h"
 #include "q6voice-common.h"
+#include "q6voice-mailbox.h"
 
 struct q6voice_path_runtime {
 	struct q6voice_session *sessions[Q6VOICE_SERVICE_COUNT];
@@ -37,13 +38,20 @@ static int q6voice_path_start(struct q6voice_path *p)
 {
 	struct device *dev = p->v->dev;
 	struct q6voice_session *mvm, *cvp;
+	bool external;
 	int ret;
 
-	dev_dbg(dev, "start path %d\n", p->type);
+	dev_info(dev, "start path %d\n", p->type);
+
+	/* An external modem needs the mailbox before each call */
+	ret = q6voice_mailbox_setup();
+	if (ret < 0)
+		return ret;
+	external = ret > 0;
 
 	mvm = p->runtime->sessions[Q6VOICE_SERVICE_MVM];
 	if (!mvm) {
-		mvm = q6mvm_session_create(p->type);
+		mvm = q6mvm_session_create(p->type, external);
 		if (IS_ERR(mvm))
 			return PTR_ERR(mvm);
 		p->runtime->sessions[Q6VOICE_SERVICE_MVM] = mvm;
@@ -95,7 +103,7 @@ int q6voice_start(struct q6voice *v, enum q6voice_path_type path, bool capture)
 
 	mutex_lock(&p->lock);
 	if (!p->runtime) {
-		p->runtime = kzalloc(sizeof(*p), GFP_KERNEL);
+		p->runtime = kzalloc(sizeof(*p->runtime), GFP_KERNEL);
 		if (!p->runtime) {
 			ret = -ENOMEM;
 			goto out;

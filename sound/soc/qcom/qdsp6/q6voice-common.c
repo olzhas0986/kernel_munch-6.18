@@ -161,6 +161,57 @@ err:
 }
 EXPORT_SYMBOL_GPL(q6voice_session_create);
 
+/**
+ * q6voice_common_command() - Send a command that belongs to no session
+ * @type: service to send the command to
+ * @path: voice path the command is sent for (used to route the reply)
+ * @hdr: command to send
+ */
+int q6voice_common_command(enum q6voice_service_type type,
+			   enum q6voice_path_type path, struct apr_hdr *hdr)
+{
+	struct q6voice_service *svc;
+	struct q6voice_session *s;
+	unsigned long flags;
+	int ret;
+
+	spin_lock_irqsave(&q6voice_services_lock, flags);
+	svc = q6voice_services[type];
+	spin_unlock_irqrestore(&q6voice_services_lock, flags);
+	if (!svc)
+		return -ENODEV;
+
+	s = kzalloc(sizeof(*s), GFP_KERNEL);
+	if (!s)
+		return -ENOMEM;
+
+	s->dev = &svc->adev->dev;
+	s->svc = svc;
+	s->port = path;
+	s->control = true;
+	kref_init(&s->refcount);
+	spin_lock_init(&s->lock);
+	init_waitqueue_head(&s->wait);
+
+	spin_lock_irqsave(&svc->lock, flags);
+	if (svc->sessions[path]) {
+		spin_unlock_irqrestore(&svc->lock, flags);
+		kfree(s);
+		return -EBUSY;
+	}
+	svc->sessions[path] = s;
+	spin_unlock_irqrestore(&svc->lock, flags);
+
+	ret = q6voice_common_send(s, hdr);
+
+	/* There is no session to destroy */
+	s->handle = 0;
+	q6voice_session_release(s);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(q6voice_common_command);
+
 static void q6voice_session_callback(struct q6voice_session *s,
 				     const struct apr_resp_pkt *data)
 {
@@ -181,7 +232,9 @@ static void q6voice_session_callback(struct q6voice_session *s,
 		return;
 	}
 
-	if (!s->handle) {
+	if (s->control) {
+		/* Reply to a command outside of any session */
+	} else if (!s->handle) {
 		s->handle = data->hdr.src_port;
 	} else if (s->handle != data->hdr.src_port) {
 		spin_unlock_irqrestore(&s->lock, flags);

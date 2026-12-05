@@ -21,6 +21,8 @@ struct q6voice_session {
 
 	u16 port;
 	u16 handle;
+	/* Sends commands outside of any session */
+	bool control;
 
 	wait_queue_head_t wait;
 
@@ -40,5 +42,8 @@ struct q6voice_session *q6voice_session_create(enum q6voice_service_type type,
 					       enum q6voice_path_type path,
 					       struct apr_hdr *hdr);
 void q6voice_session_release(struct q6voice_session *s);
+
+int q6voice_common_command(enum q6voice_service_type type,
+			   enum q6voice_path_type path, struct apr_hdr *hdr);
 
 #endif /*_Q6_VOICE_COMMON_H */

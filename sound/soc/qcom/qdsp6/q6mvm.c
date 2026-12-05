@@ -46,11 +46,16 @@ struct vss_imvm_cmd_attach_vocproc_cmd {
 #define VSS_IMVM_CMD_START_VOICE			0x00011190
 #define VSS_IMVM_CMD_STOP_VOICE				0x00011192
 
-static inline const char *q6mvm_session_name(enum q6voice_path_type path)
+static inline const char *q6mvm_session_name(enum q6voice_path_type path,
+					     bool external)
 {
 	switch (path) {
 	case Q6VOICE_PATH_VOICE:
-		return "default modem voice";
+		/*
+		 * An external modem runs the call of its first subscription
+		 * in the session of the first multimode VSID.
+		 */
+		return external ? "11C05000" : "default modem voice";
 	default:
 		return NULL;
 	}
@@ -68,7 +73,8 @@ static int q6mvm_set_dual_control(struct q6voice_session *mvm)
 	return q6voice_common_send(mvm, &cmd.hdr);
 }
 
-struct q6voice_session *q6mvm_session_create(enum q6voice_path_type path)
+struct q6voice_session *q6mvm_session_create(enum q6voice_path_type path,
+					     bool external)
 {
 	struct vss_imvm_cmd_create_control_session_cmd cmd;
 	struct q6voice_session *mvm;
@@ -78,7 +84,7 @@ struct q6voice_session *q6mvm_session_create(enum q6voice_path_type path)
 	cmd.hdr.pkt_size = sizeof(cmd);
 	cmd.hdr.opcode = VSS_IMVM_CMD_CREATE_PASSIVE_CONTROL_SESSION;
 
-	session_name = q6mvm_session_name(path);
+	session_name = q6mvm_session_name(path, external);
 	if (session_name)
 		strscpy(cmd.name, session_name, sizeof(cmd.name));
 
