@@ -2553,6 +2553,8 @@
 					<&gem_noc MASTER_AMPSS_M0 0 &config_noc SLAVE_UFS_MEM_CFG 0>;
 			interconnect-names = "ufs-ddr", "cpu-ufs";
 
+			qcom,ice = <&ice>;
+
 			status = "disabled";
 
 			ufs_opp_table: opp-table {
@@ -2582,6 +2584,15 @@
 					required-opps = <&rpmhpd_opp_nom>;
 				};
 			};
+		};
+
+		ice: crypto@1d90000 {
+			compatible = "qcom,sm8250-inline-crypto-engine",
+				     "qcom,inline-crypto-engine";
+			reg = <0 0x01d90000 0 0x8000>;
+			clocks = <&gcc GCC_UFS_PHY_ICE_CORE_CLK>;
+			/* ICE sits in the UFS power domain */
+			power-domains = <&gcc UFS_PHY_GDSC>;
 		};
 
 		ufs_mem_phy: phy@1d87000 {
