@@ -98,8 +98,12 @@ struct qcom_ice {
 	struct clk *core_clk;
 	struct clk *iface_clk;
 	bool use_hwkm;
+	bool use_tz_wrapped;
 	bool hwkm_init_complete;
 };
+
+/* Downstream's numbering of ICE instances in the TZ-wrapped key calls */
+#define QCOM_ICE_TZ_STORAGE_UFS		10
 
 static DEFINE_XARRAY(ice_handles);
 static DEFINE_MUTEX(ice_mutex);
@@ -155,6 +159,16 @@ static bool qcom_ice_check_supported(struct qcom_ice *ice)
 		} else {
 			dev_info(dev, "Not using HWKM. Supporting raw keys only.\n");
 		}
+	} else if (qcom_ice_use_wrapped_keys &&
+		   qcom_scm_has_tz_wrapped_key_support()) {
+		/*
+		 * Older firmware unwraps keys in TrustZone instead, for the
+		 * keymaster-wrapped keys of Android's "wrappedkey_v0". That
+		 * is not mutually exclusive with raw keys, so both are
+		 * supported.
+		 */
+		dev_info(dev, "No HWKM. Supporting TZ-wrapped and raw keys.\n");
+		ice->use_tz_wrapped = true;
 	} else if (qcom_ice_use_wrapped_keys) {
 		dev_warn(dev, "A supported HWKM is not present. Ignoring qcom_ice.use_wrapped_keys=1.\n");
 	} else {
@@ -323,6 +337,18 @@ static int qcom_ice_program_wrapped_key(struct qcom_ice *ice, unsigned int slot,
 	};
 	int err;
 
+	if (ice->use_tz_wrapped) {
+		err = qcom_scm_ice_set_tz_wrapped_key(slot, bkey->bytes,
+						      bkey->size, cfg.capidx,
+						      cfg.dusize,
+						      QCOM_ICE_TZ_STORAGE_UFS);
+		if (err)
+			dev_err_ratelimited(dev,
+					    "qcom_scm_ice_set_tz_wrapped_key failed; err=%d, slot=%u\n",
+					    err, slot);
+		return err;
+	}
+
 	if (!ice->use_hwkm) {
 		dev_err_ratelimited(dev, "Got wrapped key when not using HWKM\n");
 		return -EINVAL;
@@ -418,6 +444,8 @@ enum blk_crypto_key_type qcom_ice_get_supported_key_type(struct qcom_ice *ice)
 {
 	if (ice->use_hwkm)
 		return BLK_CRYPTO_KEY_TYPE_HW_WRAPPED;
+	if (ice->use_tz_wrapped)
+		return BLK_CRYPTO_KEY_TYPE_RAW | BLK_CRYPTO_KEY_TYPE_HW_WRAPPED;
 	return BLK_CRYPTO_KEY_TYPE_RAW;
 }
 EXPORT_SYMBOL_GPL(qcom_ice_get_supported_key_type);
@@ -462,6 +490,10 @@ int qcom_ice_generate_key(struct qcom_ice *ice,
 {
 	int err;
 
+	/* With TZ-wrapped keys, keymaster does this in user space */
+	if (!ice->use_hwkm)
+		return -EOPNOTSUPP;
+
 	err = qcom_scm_generate_ice_key(lt_key, QCOM_ICE_HWKM_WRAPPED_KEY_SIZE);
 	if (err)
 		return err;
@@ -487,6 +519,10 @@ int qcom_ice_prepare_key(struct qcom_ice *ice,
 			 u8 eph_key[BLK_CRYPTO_MAX_HW_WRAPPED_KEY_SIZE])
 {
 	int err;
+
+	/* With TZ-wrapped keys, keymaster does this in user space */
+	if (!ice->use_hwkm)
+		return -EOPNOTSUPP;
 
 	err = qcom_scm_prepare_ice_key(lt_key, lt_key_size,
 				       eph_key, QCOM_ICE_HWKM_WRAPPED_KEY_SIZE);
@@ -515,6 +551,10 @@ int qcom_ice_import_key(struct qcom_ice *ice,
 			u8 lt_key[BLK_CRYPTO_MAX_HW_WRAPPED_KEY_SIZE])
 {
 	int err;
+
+	/* With TZ-wrapped keys, keymaster does this in user space */
+	if (!ice->use_hwkm)
+		return -EOPNOTSUPP;
 
 	err = qcom_scm_import_ice_key(raw_key, raw_key_size,
 				      lt_key, QCOM_ICE_HWKM_WRAPPED_KEY_SIZE);

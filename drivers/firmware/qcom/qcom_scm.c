@@ -1297,6 +1297,67 @@ int qcom_scm_ice_set_key(u32 index, const u8 *key, u32 key_size,
 }
 EXPORT_SYMBOL_GPL(qcom_scm_ice_set_key);
 
+/**
+ * qcom_scm_ice_set_tz_wrapped_key() - Program a TZ-wrapped key into ICE
+ * @index: the keyslot into which to set the key
+ * @key: the ephemerally-wrapped key, as keymaster exports it
+ * @key_size: the size of the key in bytes
+ * @cipher: the encryption algorithm the key is for
+ * @data_unit_size: the data unit size, in 512-byte units
+ * @storage: the storage type of the ICE instance, as downstream numbers it
+ *
+ * ICE instances without a hardware key manager (SM8250 and older) still take
+ * hardware-wrapped keys on some firmware: TrustZone unwraps them itself and
+ * programs the keyslot. This is the downstream CONFIG_SET_ICE_KEY_V2 call,
+ * which takes the key blob and the instance it is for.
+ *
+ * Return: 0 on success; -errno on failure.
+ */
+int qcom_scm_ice_set_tz_wrapped_key(u32 index, const u8 *key, u32 key_size,
+				    enum qcom_scm_ice_cipher cipher,
+				    u32 data_unit_size, u32 storage)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_ES,
+		.cmd = QCOM_SCM_ES_CONFIG_SET_ICE_KEY_V2,
+		.arginfo = QCOM_SCM_ARGS(6, QCOM_SCM_VAL, QCOM_SCM_RW,
+					 QCOM_SCM_VAL, QCOM_SCM_VAL,
+					 QCOM_SCM_VAL, QCOM_SCM_VAL),
+		.args[0] = index,
+		.args[2] = key_size,
+		.args[3] = cipher,
+		.args[4] = data_unit_size,
+		.args[5] = storage,
+		.owner = ARM_SMCCC_OWNER_SIP,
+	};
+	int ret;
+
+	void *keybuf __free(qcom_tzmem) = qcom_tzmem_alloc(__scm->mempool,
+							   key_size,
+							   GFP_KERNEL);
+	if (!keybuf)
+		return -ENOMEM;
+	memcpy(keybuf, key, key_size);
+	desc.args[1] = qcom_tzmem_to_phys(keybuf);
+
+	ret = qcom_scm_call(__scm->dev, &desc, NULL);
+
+	memzero_explicit(keybuf, key_size);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(qcom_scm_ice_set_tz_wrapped_key);
+
+/* Whether TrustZone takes wrapped keys without a hardware key manager */
+bool qcom_scm_has_tz_wrapped_key_support(void)
+{
+	return __qcom_scm_is_call_available(__scm->dev, QCOM_SCM_SVC_ES,
+					    QCOM_SCM_ES_CONFIG_SET_ICE_KEY_V2) &&
+	       __qcom_scm_is_call_available(__scm->dev, QCOM_SCM_SVC_ES,
+					    QCOM_SCM_ES_DERIVE_SW_SECRET);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_has_tz_wrapped_key_support);
+
 bool qcom_scm_has_wrapped_key_support(void)
 {
 	return __qcom_scm_is_call_available(__scm->dev, QCOM_SCM_SVC_ES,
