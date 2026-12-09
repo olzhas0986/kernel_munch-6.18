@@ -304,6 +304,16 @@ config QCOM_PBS
 
 endmenu
 
+config QCOM_ABL_DT_FIXUP
+	bool "Restore the root node of a DT patched by Qualcomm ABL"
+	depends on OF
+	help
+	  Qualcomm ABL applies the stock dtbo overlays to the DT it boots,
+	  which replace the root compatible and model with the downstream
+	  ones. Put back the values the boot image saved in
+	  /mainline-compatible and /mainline-model, so that drivers matching
+	  on the machine compatible recognise the SoC again.
+
 config QCOM_UBWC_CONFIG
 	tristate
 	help
