@@ -332,7 +332,11 @@ static int l11r_probe(struct mipi_dsi_device *dsi)
 	dsi->dsc = &priv->dsc;
 
 	priv->panel.prepare_prev_first = true;
-	priv->panel.backlight = devm_backlight_device_register(dev, dev_name(dev), dev,
+	/*
+	 * Android's light HALs and the vendor init scripts look for the panel
+	 * backlight under the name the downstream kernels give it.
+	 */
+	priv->panel.backlight = devm_backlight_device_register(dev, "panel0-backlight", dev,
 							       dsi, &l11r_bl_ops, &props);
 	if (IS_ERR(priv->panel.backlight))
 		return dev_err_probe(dev, PTR_ERR(priv->panel.backlight),
