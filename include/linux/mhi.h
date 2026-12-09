@@ -14,7 +14,7 @@
 #include <linux/spinlock.h>
 #include <linux/wait.h>
 #include <linux/workqueue.h>
-#include <linux/device-id/mhi.h>
+#include <linux/mod_devicetable.h>
 
 #define MHI_MAX_OEM_PK_HASH_SEGMENTS 16
 
