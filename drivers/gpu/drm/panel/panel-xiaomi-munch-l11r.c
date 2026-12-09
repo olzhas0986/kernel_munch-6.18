@@ -254,6 +254,12 @@ static int l11r_get_modes(struct drm_panel *panel, struct drm_connector *connect
 	return ARRAY_SIZE(l11r_modes);
 }
 
+/* 6.18 has no devm_drm_panel_add() */
+static void l11r_panel_remove(void *panel)
+{
+	drm_panel_remove(panel);
+}
+
 static const struct drm_panel_funcs l11r_panel_funcs = {
 	.prepare = l11r_prepare,
 	.disable = l11r_disable,
@@ -332,7 +338,8 @@ static int l11r_probe(struct mipi_dsi_device *dsi)
 		return dev_err_probe(dev, PTR_ERR(priv->panel.backlight),
 				     "failed to register backlight\n");
 
-	ret = devm_drm_panel_add(dev, &priv->panel);
+	drm_panel_add(&priv->panel);
+	ret = devm_add_action_or_reset(dev, l11r_panel_remove, &priv->panel);
 	if (ret)
 		return ret;
 
