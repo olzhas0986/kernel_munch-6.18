@@ -849,6 +849,7 @@ static void _dpu_crtc_setup_cp_blocks(struct drm_crtc *crtc)
 static void dpu_crtc_atomic_begin(struct drm_crtc *crtc,
 		struct drm_atomic_state *state)
 {
+	struct drm_crtc_state *old_crtc_state = drm_atomic_get_old_crtc_state(state, crtc);
 	struct dpu_crtc_state *cstate = to_dpu_crtc_state(crtc->state);
 	struct drm_encoder *encoder;
 
@@ -859,6 +860,14 @@ static void dpu_crtc_atomic_begin(struct drm_crtc *crtc,
 	}
 
 	DRM_DEBUG_ATOMIC("crtc%d\n", crtc->base.id);
+
+	/* a new mode without a modeset, see dpu_kms_can_switch_mode() */
+	if (crtc->state->active && !drm_atomic_crtc_needs_modeset(crtc->state) &&
+	    !drm_mode_equal(&old_crtc_state->adjusted_mode,
+			    &crtc->state->adjusted_mode)) {
+		drm_for_each_encoder_mask(encoder, crtc->dev, crtc->state->encoder_mask)
+			dpu_encoder_switch_mode(encoder, &crtc->state->adjusted_mode);
+	}
 
 	_dpu_crtc_check_and_setup_lm_bounds(crtc, crtc->state);
 

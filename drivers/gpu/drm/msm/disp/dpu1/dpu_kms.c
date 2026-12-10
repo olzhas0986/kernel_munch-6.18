@@ -447,6 +447,23 @@ static void dpu_kms_disable_commit(struct msm_kms *kms)
 	pm_runtime_put_sync(&dpu_kms->pdev->dev);
 }
 
+static bool dpu_kms_can_switch_mode(struct msm_kms *kms, struct drm_crtc *crtc,
+				    const struct drm_crtc_state *old_state,
+				    const struct drm_crtc_state *new_state)
+{
+	struct drm_encoder *encoder;
+
+	if (!new_state->encoder_mask)
+		return false;
+
+	drm_for_each_encoder_mask(encoder, crtc->dev, new_state->encoder_mask)
+		if (!dpu_encoder_can_switch_mode(encoder, &old_state->adjusted_mode,
+						 &new_state->adjusted_mode))
+			return false;
+
+	return true;
+}
+
 static int dpu_kms_check_mode_changed(struct msm_kms *kms, struct drm_atomic_state *state)
 {
 	struct drm_crtc_state *new_crtc_state;
@@ -1079,6 +1096,7 @@ static const struct msm_kms_funcs kms_funcs = {
 	.enable_commit   = dpu_kms_enable_commit,
 	.disable_commit  = dpu_kms_disable_commit,
 	.check_mode_changed = dpu_kms_check_mode_changed,
+	.can_switch_mode = dpu_kms_can_switch_mode,
 	.flush_commit    = dpu_kms_flush_commit,
 	.wait_flush      = dpu_kms_wait_flush,
 	.complete_commit = dpu_kms_complete_commit,

@@ -69,6 +69,17 @@ struct msm_kms_funcs {
 	int (*check_mode_changed)(struct msm_kms *kms, struct drm_atomic_state *state);
 
 	/**
+	 * @can_switch_mode:
+	 *
+	 * Whether the outputs of an active CRTC can go over from the mode of
+	 * @old_state to the mode of @new_state without a modeset, the CRTC
+	 * and its outputs staying on. Optional.
+	 */
+	bool (*can_switch_mode)(struct msm_kms *kms, struct drm_crtc *crtc,
+				const struct drm_crtc_state *old_state,
+				const struct drm_crtc_state *new_state);
+
+	/**
 	 * Prepare for atomic commit.  This is called after any previous
 	 * (async or otherwise) commit has completed.
 	 */

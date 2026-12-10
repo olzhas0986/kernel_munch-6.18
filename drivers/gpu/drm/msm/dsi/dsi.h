@@ -78,6 +78,11 @@ int msm_dsi_host_power_on(struct mipi_dsi_host *host,
 int msm_dsi_host_power_off(struct mipi_dsi_host *host);
 int msm_dsi_host_set_display_mode(struct mipi_dsi_host *host,
 				  const struct drm_display_mode *mode);
+bool msm_dsi_host_can_switch_mode(struct mipi_dsi_host *host,
+				  const struct drm_display_mode *old_mode,
+				  const struct drm_display_mode *new_mode);
+int msm_dsi_host_switch_mode(struct mipi_dsi_host *host,
+			     const struct drm_display_mode *mode);
 enum drm_mode_status msm_dsi_host_check_dsc(struct mipi_dsi_host *host,
 					    const struct drm_display_mode *mode);
 unsigned long msm_dsi_host_get_mode_flags(struct mipi_dsi_host *host);

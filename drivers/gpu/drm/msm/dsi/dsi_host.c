@@ -22,6 +22,7 @@
 
 #include <drm/display/drm_dsc_helper.h>
 #include <drm/drm_of.h>
+#include <drm/drm_panel.h>
 
 #include "dsi.h"
 #include "dsi.xml.h"
@@ -168,6 +169,7 @@ struct msm_dsi_host {
 	struct drm_dsc_config *dsc;
 
 	/* connected device info */
+	struct mipi_dsi_device *device;
 	unsigned int channel;
 	unsigned int lanes;
 	enum mipi_dsi_pixel_format format;
@@ -1710,6 +1712,7 @@ static int dsi_host_attach(struct mipi_dsi_host *host,
 	msm_host->mode_flags = dsi->mode_flags;
 	if (dsi->dsc)
 		msm_host->dsc = dsi->dsc;
+	msm_host->device = dsi;
 
 	ret = dsi_dev_attach(msm_host->pdev);
 	if (ret)
@@ -1726,6 +1729,7 @@ static int dsi_host_detach(struct mipi_dsi_host *host,
 	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
 
 	dsi_dev_detach(msm_host->pdev);
+	msm_host->device = NULL;
 
 	DBG("id=%d", msm_host->id);
 
@@ -2563,6 +2567,56 @@ int msm_dsi_host_set_display_mode(struct mipi_dsi_host *host,
 	}
 
 	return 0;
+}
+
+static struct drm_panel *dsi_host_get_panel(struct msm_dsi_host *msm_host)
+{
+	struct drm_panel *panel;
+
+	if (!msm_host->device)
+		return NULL;
+
+	panel = of_drm_find_panel(msm_host->device->dev.of_node);
+
+	return IS_ERR(panel) ? NULL : panel;
+}
+
+/*
+ * A command mode panel takes its frames over the link at the rate of the
+ * link, and its refresh rate is up to the panel. Modes the link sends the
+ * same way can be switched to by the panel alone, with the link on.
+ */
+bool msm_dsi_host_can_switch_mode(struct mipi_dsi_host *host,
+				  const struct drm_display_mode *old_mode,
+				  const struct drm_display_mode *new_mode)
+{
+	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
+
+	if (msm_host->mode_flags & MIPI_DSI_MODE_VIDEO)
+		return false;
+
+	if (old_mode->hdisplay != new_mode->hdisplay ||
+	    old_mode->vdisplay != new_mode->vdisplay)
+		return false;
+
+	if (dsi_get_pclk_rate(old_mode, msm_host->dsc, false) !=
+	    dsi_get_pclk_rate(new_mode, msm_host->dsc, false))
+		return false;
+
+	return drm_panel_can_switch_mode(dsi_host_get_panel(msm_host));
+}
+
+int msm_dsi_host_switch_mode(struct mipi_dsi_host *host,
+			     const struct drm_display_mode *mode)
+{
+	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
+	int ret;
+
+	ret = msm_dsi_host_set_display_mode(host, mode);
+	if (ret)
+		return ret;
+
+	return drm_panel_switch_mode(dsi_host_get_panel(msm_host), mode);
 }
 
 enum drm_mode_status msm_dsi_host_check_dsc(struct mipi_dsi_host *host,

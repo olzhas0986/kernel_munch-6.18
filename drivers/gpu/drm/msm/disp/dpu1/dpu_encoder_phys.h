@@ -90,6 +90,7 @@ struct dpu_encoder_phys;
  *                              on idle power collapse prepare
  * @restore:			Restore all the encoder configs.
  * @get_line_count:		Obtain current vertical line count
+ * @switch_mode:		Go over to cached_mode with the encoder enabled
  */
 
 struct dpu_encoder_phys_ops {
@@ -118,6 +119,7 @@ struct dpu_encoder_phys_ops {
 	void (*cleanup_wb_job)(struct dpu_encoder_phys *phys_enc,
 			struct drm_writeback_job *job);
 	bool (*is_valid_for_commit)(struct dpu_encoder_phys *phys_enc);
+	void (*switch_mode)(struct dpu_encoder_phys *phys_enc);
 };
 
 /**

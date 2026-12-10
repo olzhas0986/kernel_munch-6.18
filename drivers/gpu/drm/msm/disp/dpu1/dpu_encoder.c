@@ -715,6 +715,66 @@ void dpu_encoder_update_topology(struct drm_encoder *drm_enc,
 	}
 }
 
+/* The DSI of a single command mode interface, or NULL */
+static struct msm_dsi *dpu_encoder_get_cmd_dsi(struct dpu_encoder_virt *dpu_enc)
+{
+	struct msm_drm_private *priv = dpu_enc->base.dev->dev_private;
+	struct msm_display_info *disp_info = &dpu_enc->disp_info;
+
+	if (disp_info->intf_type != INTF_DSI || !disp_info->is_cmd_mode ||
+	    disp_info->num_of_h_tiles != 1)
+		return NULL;
+
+	return priv->kms->dsi[disp_info->h_tile_instance[0]];
+}
+
+/**
+ * dpu_encoder_can_switch_mode - check whether an enabled encoder can switch modes
+ * @drm_enc:	Pointer to drm encoder structure
+ * @old_mode:	The mode the encoder is in
+ * @new_mode:	The mode to switch to
+ *
+ * Return: true if dpu_encoder_switch_mode() can take the encoder to @new_mode.
+ */
+bool dpu_encoder_can_switch_mode(struct drm_encoder *drm_enc,
+				 const struct drm_display_mode *old_mode,
+				 const struct drm_display_mode *new_mode)
+{
+	struct msm_dsi *dsi = dpu_encoder_get_cmd_dsi(to_dpu_encoder_virt(drm_enc));
+
+	return dsi && msm_dsi_can_switch_mode(dsi, old_mode, new_mode);
+}
+
+/**
+ * dpu_encoder_switch_mode - switch an enabled encoder to another mode
+ * @drm_enc:	Pointer to drm encoder structure
+ * @mode:	The mode, checked with dpu_encoder_can_switch_mode()
+ */
+void dpu_encoder_switch_mode(struct drm_encoder *drm_enc,
+			     const struct drm_display_mode *mode)
+{
+	struct dpu_encoder_virt *dpu_enc = to_dpu_encoder_virt(drm_enc);
+	struct msm_dsi *dsi = dpu_encoder_get_cmd_dsi(dpu_enc);
+	unsigned int i;
+	int ret;
+
+	if (WARN_ON(!dsi))
+		return;
+
+	ret = msm_dsi_switch_mode(dsi, mode);
+	if (ret)
+		DPU_ERROR_ENC(dpu_enc, "failed to switch to " DRM_MODE_FMT ": %d\n",
+			      DRM_MODE_ARG(mode), ret);
+
+	for (i = 0; i < dpu_enc->num_phys_encs; i++) {
+		struct dpu_encoder_phys *phys = dpu_enc->phys_encs[i];
+
+		phys->cached_mode = *mode;
+		if (phys->ops.switch_mode)
+			phys->ops.switch_mode(phys);
+	}
+}
+
 bool dpu_encoder_needs_modeset(struct drm_encoder *drm_enc, struct drm_atomic_state *state)
 {
 	struct drm_connector *connector;

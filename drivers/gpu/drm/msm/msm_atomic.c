@@ -5,6 +5,8 @@
  */
 
 #include <drm/drm_atomic_uapi.h>
+#include <drm/drm_blend.h>
+#include <drm/drm_self_refresh_helper.h>
 #include <drm/drm_vblank.h>
 
 #include "msm_atomic_trace.h"
@@ -181,12 +183,50 @@ static unsigned get_crtc_mask(struct drm_atomic_state *state)
 	return mask;
 }
 
+/*
+ * A new mode alone makes drm_atomic_helper_check_modeset() ask for a modeset,
+ * which turns the outputs off and on again. Leave them on when the KMS can
+ * switch to the mode without one. CRTCs in @forced need a modeset for
+ * another reason.
+ */
+static void msm_atomic_check_mode_switch(struct msm_kms *kms,
+					 struct drm_atomic_state *state,
+					 u32 forced)
+{
+	struct drm_crtc_state *old_crtc_state, *new_crtc_state;
+	struct drm_crtc *crtc;
+	int i;
+
+	if (!kms || !kms->funcs || !kms->funcs->can_switch_mode)
+		return;
+
+	for_each_oldnew_crtc_in_state(state, crtc, old_crtc_state,
+				      new_crtc_state, i) {
+		if (!new_crtc_state->mode_changed ||
+		    (forced & drm_crtc_mask(crtc)) ||
+		    new_crtc_state->connectors_changed ||
+		    new_crtc_state->active_changed ||
+		    !old_crtc_state->active || !new_crtc_state->active ||
+		    old_crtc_state->enable != new_crtc_state->enable ||
+		    old_crtc_state->encoder_mask != new_crtc_state->encoder_mask)
+			continue;
+
+		if (drm_mode_equal(&old_crtc_state->mode, &new_crtc_state->mode))
+			continue;
+
+		if (kms->funcs->can_switch_mode(kms, crtc, old_crtc_state,
+						new_crtc_state))
+			new_crtc_state->mode_changed = false;
+	}
+}
+
 int msm_atomic_check(struct drm_device *dev, struct drm_atomic_state *state)
 {
 	struct msm_drm_private *priv = dev->dev_private;
 	struct msm_kms *kms = priv->kms;
 	struct drm_crtc_state *old_crtc_state, *new_crtc_state;
 	struct drm_crtc *crtc;
+	u32 forced = 0;
 	int i, ret = 0;
 
 	/*
@@ -207,7 +247,33 @@ int msm_atomic_check(struct drm_device *dev, struct drm_atomic_state *state)
 	if (ret)
 		return ret;
 
-	return drm_atomic_helper_check(dev, state);
+	for_each_new_crtc_in_state(state, crtc, new_crtc_state, i)
+		if (new_crtc_state->mode_changed)
+			forced |= drm_crtc_mask(crtc);
+
+	/* drm_atomic_helper_check(), with mode switches between its steps */
+	ret = drm_atomic_helper_check_modeset(dev, state);
+	if (ret)
+		return ret;
+
+	msm_atomic_check_mode_switch(kms, state, forced);
+
+	if (dev->mode_config.normalize_zpos) {
+		ret = drm_atomic_normalize_zpos(dev, state);
+		if (ret)
+			return ret;
+	}
+
+	ret = drm_atomic_helper_check_planes(dev, state);
+	if (ret)
+		return ret;
+
+	if (state->legacy_cursor_update)
+		state->async_update = !drm_atomic_helper_async_check(dev, state);
+
+	drm_self_refresh_helper_alter_state(state);
+
+	return 0;
 }
 
 void msm_atomic_commit_tail(struct drm_atomic_state *state)
