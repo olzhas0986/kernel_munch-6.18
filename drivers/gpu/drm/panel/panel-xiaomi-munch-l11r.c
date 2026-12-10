@@ -12,6 +12,7 @@
 #include <linux/gpio/consumer.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/regulator/consumer.h>
 #include <linux/string.h>
 
@@ -35,6 +36,8 @@ struct l11r {
 	struct gpio_desc *reset;
 	struct drm_connector *connector;
 	struct regulator_bulk_data *supplies;
+	/* serialises the commands of the backlight and of mode switches */
+	struct mutex lock;
 	bool prepared;
 };
 
@@ -56,14 +59,23 @@ static void l11r_reset(struct l11r *priv)
 	usleep_range(10000, 11000);
 }
 
-#define L11R_HTOTAL	(1080 + 16 + 8 + 8)
+/*
+ * MSM DSI derives the link rate from the pixel clock. Stock drives the link at
+ * 1100 Mbit/s a lane (qcom,mdss-dsi-panel-clockrate), which sends a frame in
+ * about half a frame at 120 Hz. With DSC at 8 bpp a line goes out as 360
+ * pixels plus the blanking, so the horizontal front porch is what sets that
+ * rate here: (L11R_HTOTAL - 720) * 2416 * 120 * 24 / 4 lanes = 1099 Mbit/s.
+ * A command mode panel gets no porches over the link.
+ */
+#define L11R_HFP	256
+#define L11R_HTOTAL	(1080 + L11R_HFP + 8 + 8)
 
 #define L11R_MODE(hz, vfp, vsw, vbp)						\
 	{									\
 		.clock = L11R_HTOTAL * (2400 + (vfp) + (vsw) + (vbp)) * (hz) / 1000, \
 		.hdisplay = 1080,						\
-		.hsync_start = 1080 + 16,					\
-		.hsync_end = 1080 + 16 + 8,					\
+		.hsync_start = 1080 + L11R_HFP,					\
+		.hsync_end = 1080 + L11R_HFP + 8,				\
 		.htotal = L11R_HTOTAL,						\
 		.vdisplay = 2400,						\
 		.vsync_start = 2400 + (vfp),					\
@@ -75,31 +87,46 @@ static void l11r_reset(struct l11r *priv)
 
 struct l11r_mode {
 	struct drm_display_mode mode;
-	u8 reg_d1;
 	u8 reg_60;
+	/* how long the panel takes to go over to the rate, from the stock tree */
+	unsigned int switch_ms;
 };
 
+/*
+ * The panel refreshes at the rate register 0x60 selects, and takes its frames
+ * over the link when it signals TE. Both modes have the pixel clock of 120 Hz,
+ * so the link stays as it is and the panel can switch between them while it
+ * is on; at 60 Hz the frame just has twice the lines. The vertical timings are
+ * not sent to a command mode panel.
+ */
 static const struct l11r_mode l11r_modes[] = {
-	{ .mode = L11R_MODE(60, 600, 32, 560), .reg_d1 = 0x2e, .reg_60 = 0x00 },
-	{ .mode = L11R_MODE(90, 300, 16, 280), .reg_d1 = 0x6e, .reg_60 = 0x10 },
-	{ .mode = L11R_MODE(120, 4, 4, 8), .reg_d1 = 0x2e, .reg_60 = 0x10 },
+	{ .mode = L11R_MODE(60, 4, 4, 8 + 2416), .reg_60 = 0x00, .switch_ms = 17 },
+	{ .mode = L11R_MODE(120, 4, 4, 8), .reg_60 = 0x10 },
 };
+
+static const struct l11r_mode *l11r_find_mode(const struct drm_display_mode *mode)
+{
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(l11r_modes); i++)
+		if (drm_mode_match(mode, &l11r_modes[i].mode,
+				   DRM_MODE_MATCH_TIMINGS | DRM_MODE_MATCH_CLOCK))
+			return &l11r_modes[i];
+
+	return NULL;
+}
 
 static const struct l11r_mode *l11r_current_mode(struct l11r *priv)
 {
 	struct drm_connector *connector = priv->connector;
-	unsigned int i;
+	const struct l11r_mode *mode;
 
 	if (!connector || !connector->state || !connector->state->crtc)
 		return &l11r_modes[0];
 
-	for (i = 0; i < ARRAY_SIZE(l11r_modes); i++)
-		if (drm_mode_match(&connector->state->crtc->state->mode,
-				   &l11r_modes[i].mode,
-				   DRM_MODE_MATCH_TIMINGS | DRM_MODE_MATCH_CLOCK))
-			return &l11r_modes[i];
+	mode = l11r_find_mode(&connector->state->crtc->state->mode);
 
-	return &l11r_modes[0];
+	return mode ?: &l11r_modes[0];
 }
 
 static int l11r_init(struct l11r *priv)
@@ -160,7 +187,7 @@ static int l11r_init(struct l11r *priv)
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0xf0, 0x5a, 0x5a);
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0xfc, 0x5a, 0x5a);
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0xb0, 0x16);
-	mipi_dsi_dcs_write_var_seq_multi(&ctx, 0xd1, mode->reg_d1);
+	mipi_dsi_dcs_write_seq_multi(&ctx, 0xd1, 0x2e);
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0xfc, 0xa5, 0xa5);
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0xf0, 0xa5, 0xa5);
 	mipi_dsi_msleep(&ctx, 90);
@@ -229,6 +256,32 @@ static int l11r_unprepare(struct drm_panel *panel)
 	return 0;
 }
 
+static int l11r_switch_mode(struct drm_panel *panel,
+			    const struct drm_display_mode *drm_mode)
+{
+	struct l11r *priv = to_l11r(panel);
+	struct mipi_dsi_multi_context ctx = { .dsi = priv->dsi };
+	const struct l11r_mode *mode = l11r_find_mode(drm_mode);
+
+	if (!mode)
+		return -EINVAL;
+
+	guard(mutex)(&priv->lock);
+
+	/* qcom,mdss-dsi-timing-switch-command, sent in low power mode */
+	mipi_dsi_dcs_write_var_seq_multi(&ctx, 0x60, mode->reg_60);
+	mipi_dsi_dcs_write_seq_multi(&ctx, 0xf0, 0x5a, 0x5a);
+	mipi_dsi_dcs_write_seq_multi(&ctx, 0xfc, 0x5a, 0x5a);
+	mipi_dsi_dcs_write_seq_multi(&ctx, 0xb0, 0x16);
+	mipi_dsi_dcs_write_seq_multi(&ctx, 0xd1, 0x2e);
+	mipi_dsi_dcs_write_seq_multi(&ctx, 0xfc, 0xa5, 0xa5);
+	mipi_dsi_dcs_write_seq_multi(&ctx, 0xf0, 0xa5, 0xa5);
+	if (mode->switch_ms)
+		mipi_dsi_msleep(&ctx, mode->switch_ms);
+
+	return ctx.accum_err;
+}
+
 static int l11r_get_modes(struct drm_panel *panel, struct drm_connector *connector)
 {
 	struct l11r *priv = to_l11r(panel);
@@ -264,6 +317,7 @@ static const struct drm_panel_funcs l11r_panel_funcs = {
 	.prepare = l11r_prepare,
 	.disable = l11r_disable,
 	.unprepare = l11r_unprepare,
+	.switch_mode = l11r_switch_mode,
 	.get_modes = l11r_get_modes,
 };
 
@@ -276,6 +330,8 @@ static int l11r_bl_update_status(struct backlight_device *bl)
 	/* drm_panel_enable() sets it again */
 	if (!priv->prepared)
 		return 0;
+
+	guard(mutex)(&priv->lock);
 
 	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
 	ret = mipi_dsi_dcs_set_display_brightness_large(dsi, backlight_get_brightness(bl));
@@ -304,6 +360,10 @@ static int l11r_probe(struct mipi_dsi_device *dsi)
 				    DRM_MODE_CONNECTOR_DSI);
 	if (IS_ERR(priv))
 		return PTR_ERR(priv);
+
+	ret = devm_mutex_init(dev, &priv->lock);
+	if (ret)
+		return ret;
 
 	ret = devm_regulator_bulk_get_const(dev, ARRAY_SIZE(l11r_supplies),
 					    l11r_supplies, &priv->supplies);
