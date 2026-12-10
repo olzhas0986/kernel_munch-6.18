@@ -34,6 +34,7 @@ struct backlight_device;
 struct dentry;
 struct device_node;
 struct drm_connector;
+struct drm_display_mode;
 struct drm_panel_follower;
 struct drm_panel;
 struct display_timing;
@@ -106,6 +107,19 @@ struct drm_panel_funcs {
 	 * This function is optional.
 	 */
 	int (*unprepare)(struct drm_panel *panel);
+
+	/**
+	 * @switch_mode:
+	 *
+	 * Switch an enabled panel to another of the modes it reported, without
+	 * turning it off. The display driver calls it only for modes it can
+	 * drive over the link as it is, for instance two refresh rates of a
+	 * command mode panel that only the panel tells apart.
+	 *
+	 * This function is optional.
+	 */
+	int (*switch_mode)(struct drm_panel *panel,
+			   const struct drm_display_mode *mode);
 
 	/**
 	 * @get_modes:
@@ -335,6 +349,10 @@ void drm_panel_unprepare(struct drm_panel *panel);
 
 void drm_panel_enable(struct drm_panel *panel);
 void drm_panel_disable(struct drm_panel *panel);
+
+bool drm_panel_can_switch_mode(struct drm_panel *panel);
+int drm_panel_switch_mode(struct drm_panel *panel,
+			  const struct drm_display_mode *mode);
 
 int drm_panel_get_modes(struct drm_panel *panel, struct drm_connector *connector);
 

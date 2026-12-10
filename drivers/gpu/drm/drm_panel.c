@@ -315,6 +315,41 @@ exit:
 EXPORT_SYMBOL(drm_panel_disable);
 
 /**
+ * drm_panel_can_switch_mode - check whether a panel switches modes while on
+ * @panel: DRM panel
+ *
+ * Return: true if drm_panel_switch_mode() can be used with @panel.
+ */
+bool drm_panel_can_switch_mode(struct drm_panel *panel)
+{
+	return panel && panel->funcs && panel->funcs->switch_mode;
+}
+EXPORT_SYMBOL(drm_panel_can_switch_mode);
+
+/**
+ * drm_panel_switch_mode - switch an enabled panel to another mode
+ * @panel: DRM panel
+ * @mode: one of the modes the panel reported
+ *
+ * Make the panel show the following frames in @mode, without turning it off.
+ * The caller makes sure that the link to the panel suits @mode as it is.
+ *
+ * Return: 0 on success or a negative error code on failure.
+ */
+int drm_panel_switch_mode(struct drm_panel *panel,
+			  const struct drm_display_mode *mode)
+{
+	if (!drm_panel_can_switch_mode(panel))
+		return -EOPNOTSUPP;
+
+	if (!panel->enabled)
+		return -EINVAL;
+
+	return panel->funcs->switch_mode(panel, mode);
+}
+EXPORT_SYMBOL(drm_panel_switch_mode);
+
+/**
  * drm_panel_get_modes - probe the available display modes of a panel
  * @panel: DRM panel
  * @connector: DRM connector
