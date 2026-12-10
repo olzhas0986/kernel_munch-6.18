@@ -60,14 +60,23 @@ static void l11r_reset(struct l11r *priv)
 }
 
 /*
- * MSM DSI derives the link rate from the pixel clock. Stock drives the link at
- * 1100 Mbit/s a lane (qcom,mdss-dsi-panel-clockrate), which sends a frame in
- * about half a frame at 120 Hz. With DSC at 8 bpp a line goes out as 360
- * pixels plus the blanking, so the horizontal front porch is what sets that
- * rate here: (L11R_HTOTAL - 720) * 2416 * 120 * 24 / 4 lanes = 1099 Mbit/s.
- * A command mode panel gets no porches over the link.
+ * MSM DSI derives the link rate from the pixel clock, and a command mode
+ * frame goes out at the pace of the lines of the mode: vdisplay of vtotal
+ * lines of a refresh period. Stock drives the link at 1100 Mbit/s a lane
+ * (qcom,mdss-dsi-panel-clockrate) and sends a frame in well under a period,
+ * which leaves time to start the next one after the previous is out; with
+ * vtotal close to vdisplay that time was under a millisecond at 120 Hz.
+ *
+ * So the modes have a long vertical back porch, which the panel never sees:
+ * at 120 Hz vtotal is 3200 and a frame goes out in 6.25 ms. With DSC at
+ * 8 bpp a line takes 360 pixels plus the blanking on the link, and the
+ * horizontal front porch keeps the link at stock rate:
+ * (L11R_HTOTAL - 720) * 3200 * 120 * 24 / 4 lanes = 1088 Mbit/s.
+ * vtotal * 1080 * 120 is the pixel rate the DPU has to keep up with, and
+ * stays below its clock of 460 MHz.
  */
-#define L11R_HFP	256
+#define L11R_HFP	96
+#define L11R_VBP	(3200 - 2408)
 #define L11R_HTOTAL	(1080 + L11R_HFP + 8 + 8)
 
 #define L11R_MODE(hz, vfp, vsw, vbp)						\
@@ -100,8 +109,8 @@ struct l11r_mode {
  * not sent to a command mode panel.
  */
 static const struct l11r_mode l11r_modes[] = {
-	{ .mode = L11R_MODE(60, 4, 4, 8 + 2416), .reg_60 = 0x00, .switch_ms = 17 },
-	{ .mode = L11R_MODE(120, 4, 4, 8), .reg_60 = 0x10 },
+	{ .mode = L11R_MODE(60, 4, 4, L11R_VBP + 3200), .reg_60 = 0x00, .switch_ms = 17 },
+	{ .mode = L11R_MODE(120, 4, 4, L11R_VBP), .reg_60 = 0x10 },
 };
 
 static const struct l11r_mode *l11r_find_mode(const struct drm_display_mode *mode)
