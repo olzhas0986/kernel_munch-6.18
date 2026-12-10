@@ -1525,6 +1525,10 @@ static int dpu_crtc_atomic_check(struct drm_crtc *crtc,
 			continue;
 
 		dpu_pstate->needs_dirtyfb = needs_dirtyfb;
+
+		/* for dpu_core_perf_crtc_check(), planes of this commit only */
+		if (drm_atomic_get_new_plane_state(state, plane))
+			dpu_plane_calc_perf(&dpu_pstate->base, &crtc_state->mode);
 	}
 
 	atomic_inc(&_dpu_crtc_get_kms(crtc)->bandwidth_ref);

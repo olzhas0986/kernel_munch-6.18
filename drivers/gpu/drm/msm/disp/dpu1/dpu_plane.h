@@ -54,6 +54,9 @@ struct dpu_plane_state {
 
 void dpu_plane_flush(struct drm_plane *plane);
 
+void dpu_plane_calc_perf(struct drm_plane_state *state,
+			 const struct drm_display_mode *mode);
+
 void dpu_plane_set_error(struct drm_plane *plane, bool error);
 
 struct drm_plane *dpu_plane_init(struct drm_device *dev,

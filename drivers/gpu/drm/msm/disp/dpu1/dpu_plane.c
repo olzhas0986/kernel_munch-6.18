@@ -1434,6 +1434,41 @@ static void dpu_plane_sspp_update_pipe(struct drm_plane *plane,
 		_dpu_plane_set_qos_remap(plane, pipe);
 }
 
+/**
+ * dpu_plane_calc_perf - set the fetch bandwidth and clock a plane state needs
+ * @state: plane state with its pipes set up
+ * @mode: mode of the CRTC of the plane
+ *
+ * The CRTC check adds these up for the performance check of the new state,
+ * so they have to be known before the state is committed.
+ */
+void dpu_plane_calc_perf(struct drm_plane_state *state,
+			 const struct drm_display_mode *mode)
+{
+	struct dpu_plane *pdpu = to_dpu_plane(state->plane);
+	struct dpu_plane_state *pstate = to_dpu_plane_state(state);
+	const struct msm_format *fmt;
+
+	pstate->plane_fetch_bw = 0;
+	pstate->plane_clk = 0;
+
+	if (!state->fb || !state->visible)
+		return;
+
+	fmt = msm_framebuffer_format(state->fb);
+
+	pstate->plane_fetch_bw = _dpu_plane_calc_bw(pdpu->catalog, fmt, mode,
+						    &pstate->pipe_cfg);
+	pstate->plane_clk = _dpu_plane_calc_clk(mode, &pstate->pipe_cfg);
+
+	if (pstate->r_pipe.sspp) {
+		pstate->plane_fetch_bw += _dpu_plane_calc_bw(pdpu->catalog, fmt, mode,
+							     &pstate->r_pipe_cfg);
+		pstate->plane_clk = max(pstate->plane_clk,
+					_dpu_plane_calc_clk(mode, &pstate->r_pipe_cfg));
+	}
+}
+
 static void dpu_plane_sspp_atomic_update(struct drm_plane *plane,
 					 struct drm_plane_state *new_state)
 {
@@ -1476,16 +1511,7 @@ static void dpu_plane_sspp_atomic_update(struct drm_plane *plane,
 	if (pstate->needs_qos_remap)
 		pstate->needs_qos_remap = false;
 
-	pstate->plane_fetch_bw = _dpu_plane_calc_bw(pdpu->catalog, fmt,
-						    &crtc->mode, pipe_cfg);
-
-	pstate->plane_clk = _dpu_plane_calc_clk(&crtc->mode, pipe_cfg);
-
-	if (r_pipe->sspp) {
-		pstate->plane_fetch_bw += _dpu_plane_calc_bw(pdpu->catalog, fmt, &crtc->mode, r_pipe_cfg);
-
-		pstate->plane_clk = max(pstate->plane_clk, _dpu_plane_calc_clk(&crtc->mode, r_pipe_cfg));
-	}
+	dpu_plane_calc_perf(state, &crtc->mode);
 }
 
 static void _dpu_plane_atomic_disable(struct drm_plane *plane)
