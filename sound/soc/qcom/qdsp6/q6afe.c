@@ -1024,6 +1024,12 @@ static int q6afe_callback(struct apr_device *adev, struct apr_resp_pkt *data)
 			break;
 		case AFE_CMD_REMOTE_LPASS_CORE_HW_DEVOTE_REQUEST:
 			break;
+		case AFE_CMD_REMOTE_LPASS_CORE_HW_VOTE_REQUEST:
+			/* A refused vote is answered with a basic response. */
+			afe->result.opcode = AFE_CMD_RSP_REMOTE_LPASS_CORE_HW_VOTE_REQUEST;
+			afe->result.status = res->status;
+			wake_up(&afe->wait);
+			break;
 		default:
 			dev_err(afe->dev, "Unknown cmd 0x%x\n",	res->opcode);
 			break;
@@ -2050,6 +2056,7 @@ int q6afe_vote_lpass_core_hw(struct device *dev, uint32_t hw_block_id,
 	struct apr_pkt *pkt;
 	int ret = 0;
 	int pkt_size;
+	int try;
 	void *p;
 
 	pkt_size = APR_HDR_SIZE + sizeof(*vote_cfg);
@@ -2072,13 +2079,23 @@ int q6afe_vote_lpass_core_hw(struct device *dev, uint32_t hw_block_id,
 	strscpy(vote_cfg->client_name, client_name,
 			sizeof(vote_cfg->client_name));
 
-	ret = afe_apr_send_pkt(afe, pkt, NULL,
-			       AFE_CMD_RSP_REMOTE_LPASS_CORE_HW_VOTE_REQUEST);
+	/* Right after the DSP has started it refuses votes for a while. */
+	for (try = 1; ; try++) {
+		ret = afe_apr_send_pkt(afe, pkt, NULL,
+				       AFE_CMD_RSP_REMOTE_LPASS_CORE_HW_VOTE_REQUEST);
+		if (ret != -EINVAL || try == 40)
+			break;
+		msleep(50);
+	}
 	if (ret)
-		dev_err(afe->dev, "AFE failed to vote (%d)\n", hw_block_id);
-	else
+		dev_err(afe->dev, "AFE failed to vote (%d): %d after %d tries\n",
+			hw_block_id, ret, try);
+	else {
 		*client_handle = afe->vote_result;
-
+		if (try > 1)
+			dev_info(afe->dev, "vote (%d) granted on try %d\n",
+				 hw_block_id, try);
+	}
 
 	kfree(pkt);
 	return ret;
