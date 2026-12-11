@@ -10,6 +10,7 @@
 
 #include <linux/delay.h>
 #include <linux/device.h>
+#include <linux/firmware.h>
 #include <linux/mhi.h>
 #include <linux/module.h>
 #include <linux/pci.h>
@@ -1490,6 +1491,25 @@ static int mhi_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 		info = &mhi_qcom_sdx55_flashless_info;
 
 	dev_info(&pdev->dev, "MHI PCI device found: %s\n", info->name);
+
+	/*
+	 * Built in, the driver probes long before the root file system with the
+	 * firmware of the modem is mounted. Then the modem must not be touched:
+	 * powering it up without its first stage leaves it in a state that only
+	 * a reset gets it out of, and unbinding it there hangs the phone. Bind
+	 * the device again once the firmware is there.
+	 */
+	if (info == &mhi_qcom_sdx55_flashless_info) {
+		const struct firmware *fw;
+
+		err = firmware_request_nowarn(&fw, info->fw, &pdev->dev);
+		if (err) {
+			dev_info(&pdev->dev, "%s not available yet (%d), bind the device again later\n",
+				 info->fw, err);
+			return err;
+		}
+		release_firmware(fw);
+	}
 
 	/* mhi_pdev.mhi_cntrl must be zero-initialized */
 	mhi_pdev = devm_kzalloc_obj(&pdev->dev, *mhi_pdev);
