@@ -29,6 +29,7 @@
 
 #include "dpu_core_irq.h"
 #include "dpu_crtc.h"
+#include "dpu_dc_dim.h"
 #include "dpu_encoder.h"
 #include "dpu_formats.h"
 #include "dpu_hw_vbif.h"
@@ -1172,6 +1173,7 @@ static int dpu_kms_hw_init(struct msm_kms *kms)
 
 	dpu_kms = to_dpu_kms(kms);
 	dev = dpu_kms->dev;
+	dpu_dc_dim_set_device(dev);
 
 	dev->mode_config.cursor_width = 512;
 	dev->mode_config.cursor_height = 512;

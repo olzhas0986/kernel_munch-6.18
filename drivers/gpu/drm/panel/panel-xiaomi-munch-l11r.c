@@ -17,6 +17,7 @@
 #include <linux/string.h>
 
 #include <drm/display/drm_dsc.h>
+#include <drm/msm_dc_dim.h>
 #include <drm/display/drm_dsc_helper.h>
 #include <drm/drm_connector.h>
 #include <drm/drm_crtc.h>
@@ -343,7 +344,8 @@ static int l11r_bl_update_status(struct backlight_device *bl)
 	guard(mutex)(&priv->lock);
 
 	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
-	ret = mipi_dsi_dcs_set_display_brightness_large(dsi, backlight_get_brightness(bl));
+	ret = mipi_dsi_dcs_set_display_brightness_large(dsi,
+			msm_dc_dim_level(bl, backlight_get_brightness(bl)));
 	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
 
 	return ret < 0 ? ret : 0;

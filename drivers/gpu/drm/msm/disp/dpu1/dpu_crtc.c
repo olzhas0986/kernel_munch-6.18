@@ -28,6 +28,7 @@
 #include "dpu_hw_ctl.h"
 #include "dpu_hw_dspp.h"
 #include "dpu_crtc.h"
+#include "dpu_dc_dim.h"
 #include "dpu_plane.h"
 #include "dpu_encoder.h"
 #include "dpu_vbif.h"
@@ -801,14 +802,16 @@ static int _dpu_crtc_check_and_setup_lm_bounds(struct drm_crtc *crtc,
 static void _dpu_crtc_get_pcc_coeff(struct drm_crtc_state *state,
 		struct dpu_hw_pcc_cfg *cfg)
 {
-	struct drm_color_ctm *ctm;
+	struct drm_color_ctm dimmed, *ctm;
 
 	memset(cfg, 0, sizeof(struct dpu_hw_pcc_cfg));
 
-	ctm = (struct drm_color_ctm *)state->ctm->data;
-
-	if (!ctm)
+	if (!state->ctm->data)
 		return;
+
+	dimmed = *(struct drm_color_ctm *)state->ctm->data;
+	dpu_dc_dim_apply(state, &dimmed);
+	ctm = &dimmed;
 
 	cfg->r.r = dpu_crtc_ctm_to_s3_15(ctm->matrix[0]);
 	cfg->g.r = dpu_crtc_ctm_to_s3_15(ctm->matrix[1]);
