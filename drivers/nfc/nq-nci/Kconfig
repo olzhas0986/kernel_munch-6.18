@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config NFC_NQ_NCI
+	tristate "NXP NQ NFC controller, character device interface"
+	depends on I2C && OF && GPIOLIB_LEGACY
+	help
+	  The /dev/nq-nci interface of the Qualcomm kernels, which the NXP NFC
+	  HAL of Android vendor partitions talks to.
