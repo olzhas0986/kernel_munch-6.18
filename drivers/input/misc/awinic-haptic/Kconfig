@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config INPUT_AWINIC_HAPTIC
+	tristate "Awinic AW86927 haptics, Xiaomi's driver"
+	depends on I2C && OF && !INPUT_AW86927
+	help
+	  The AW86927 driver of Xiaomi's downstream kernel, with its force
+	  feedback interface: continuous drive tracking the resonance of the
+	  motor, waveforms and long patterns from firmware files. Qualcomm's
+	  vibrator HAL of the stock vendor partition uses it as it is.

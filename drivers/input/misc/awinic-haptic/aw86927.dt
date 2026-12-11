@@ -1,0 +1,404 @@
+--- aw86927_haptic_misc_para_init
++++ aw86927_haptic_misc_para_init
+@@ -6,7 +6,6 @@
+ 	aw86927->rtp_num_max = awinic_rtp_name_len;
+-	hrtimer_init(&aw86927->stop_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+-	aw86927->stop_timer.function = qti_hap_stop_timer;
+-	hrtimer_init(&aw86927->hap_disable_timer, CLOCK_MONOTONIC,
+-		     HRTIMER_MODE_REL);
+-	aw86927->hap_disable_timer.function = qti_hap_disable_timer;
++	hrtimer_setup(&aw86927->stop_timer, qti_hap_stop_timer, CLOCK_MONOTONIC,
++		      HRTIMER_MODE_REL);
++	hrtimer_setup(&aw86927->hap_disable_timer, qti_hap_disable_timer, CLOCK_MONOTONIC,
++		      HRTIMER_MODE_REL);
+ 	/* Unlock register */
+--- aw86927_parse_dt
++++ aw86927_parse_dt
+@@ -137,3 +137,3 @@
+ 		effect = &aw86927->predefined[i++];
+-		rc = of_property_read_u32(child_node, "mtk,effect-id",
++		rc = of_property_read_u32(child_node, "qcom,effect-id",
+ 					  &effect->id);
+@@ -143,3 +143,3 @@
+ 		effect->vmax_mv = config->vmax_mv;
+-		rc = of_property_read_u32(child_node, "mtk,wf-vmax-mv", &tmp);
++		rc = of_property_read_u32(child_node, "qcom,wf-vmax-mv", &tmp);
+ 		if (rc != 0)
+@@ -152,3 +152,3 @@
+ 		rc = of_property_count_elems_of_size(child_node,
+-						     "mtk,wf-pattern",
++						     "qcom,wf-pattern",
+ 						     sizeof(u8));
+@@ -167,3 +167,3 @@
+ 
+-		rc = of_property_read_u8_array(child_node, "mtk,wf-pattern",
++		rc = of_property_read_u8_array(child_node, "qcom,wf-pattern",
+ 					       effect->pattern,
+@@ -176,3 +176,3 @@
+ 		effect->play_rate_us = config->play_rate_us;
+-		rc = of_property_read_u32(child_node, "mtk,wf-play-rate-us",
++		rc = of_property_read_u32(child_node, "qcom,wf-play-rate-us",
+ 					  &tmp);
+@@ -184,3 +184,3 @@
+ 
+-		rc = of_property_read_u32(child_node, "mtk,wf-repeat-count",
++		rc = of_property_read_u32(child_node, "qcom,wf-repeat-count",
+ 					  &tmp);
+@@ -197,3 +197,3 @@
+ 
+-		rc = of_property_read_u32(child_node, "mtk,wf-s-repeat-count",
++		rc = of_property_read_u32(child_node, "qcom,wf-s-repeat-count",
+ 					  &tmp);
+@@ -212,6 +212,6 @@
+ 			of_property_read_bool(child_node,
+-					      "mtk,lra-auto-resonance-disable");
++					      "qcom,lra-auto-resonance-disable");
+ 
+ 		tmp = of_property_count_elems_of_size(child_node,
+-						      "mtk,wf-brake-pattern",
++						      "qcom,wf-brake-pattern",
+ 						      sizeof(u8));
+@@ -226,3 +226,3 @@
+ 		rc = of_property_read_u8_array(child_node,
+-					       "mtk,wf-brake-pattern",
++					       "qcom,wf-brake-pattern",
+ 					       effect->brake, tmp);
+--- aw86927_ram_update
++++ aw86927_ram_update
+@@ -3,3 +3,3 @@
+ 	aw86927->rtp_init = 0;
+-	return request_firmware_nowait(THIS_MODULE, FW_ACTION_HOTPLUG,
++	return request_firmware_nowait(THIS_MODULE, FW_ACTION_UEVENT,
+ 				       awinic_ram_name, aw86927->dev,
+--- aw86927_haptic_rtp_play
++++ aw86927_haptic_rtp_play
+@@ -3,9 +3,7 @@
+ 	unsigned int buf_len = 0;
+-	unsigned int period_size = aw86927->ram.base_addr >> 2;
+ 
+ 	aw_info("%s enter\n", __func__);
+-	pm_qos_add_request(&pm_qos_req_vb, PM_QOS_CPU_DMA_LATENCY,
+-			   PM_QOS_VALUE_VB);
++	cpu_latency_qos_add_request(&pm_qos_req_vb, PM_QOS_VALUE_VB);
+ 	aw86927->rtp_cnt = 0;
+-	disable_irq(gpio_to_irq(aw86927->irq_gpio));
++	disable_irq(aw86927->i2c->irq);
+ 	while ((!aw86927_haptic_rtp_get_fifo_afs(aw86927)) &&
+@@ -13,33 +11,19 @@
+ 		!atomic_read(&aw86927->exit_in_rtp_loop)) {
+-		if (aw86927->is_custom_wave == 0) {
+-			if ((aw86927_rtp->len - aw86927->rtp_cnt) <
+-			(aw86927->ram.base_addr >> 2)) {
+-				buf_len = aw86927_rtp->len - aw86927->rtp_cnt;
+-			} else {
+-				buf_len = (aw86927->ram.base_addr >> 2);
+-			}
+-			aw86927_i2c_writes(aw86927, AW86927_REG_RTPDATA,
+-					  &aw86927_rtp->data[aw86927->rtp_cnt],
+-					  buf_len);
+-			aw86927->rtp_cnt += buf_len;
+-			if (aw86927->rtp_cnt == aw86927_rtp->len) {
+-				aw86927->rtp_cnt = 0;
+-				aw86927_haptic_set_rtp_aei(aw86927, false);
+-				break;
+-			}
++		if ((aw86927_rtp->len - aw86927->rtp_cnt) <
++		(aw86927->ram.base_addr >> 2)) {
++			buf_len = aw86927_rtp->len - aw86927->rtp_cnt;
+ 		} else {
+-			buf_len = read_rb(aw86927_rtp->data,  period_size);
+-			aw86927_i2c_writes(aw86927, AW86927_REG_RTPDATA,
+-					   aw86927_rtp->data, buf_len);
+-			aw86927->rtp_cnt += buf_len;
+-			if (buf_len < period_size) {
+-				aw_info("%s: custom rtp update complete\n",
+-					__func__);
+-				aw86927->rtp_cnt = 0;
+-				aw86927_haptic_set_rtp_aei(aw86927, false);
+-				break;
+-			}
++			buf_len = (aw86927->ram.base_addr >> 2);
++		}
++		aw86927_i2c_writes(aw86927, AW86927_REG_RTPDATA,
++				  &aw86927_rtp->data[aw86927->rtp_cnt],
++				  buf_len);
++		aw86927->rtp_cnt += buf_len;
++		if (aw86927->rtp_cnt == aw86927_rtp->len) {
++			aw86927->rtp_cnt = 0;
++			aw86927_haptic_set_rtp_aei(aw86927, false);
++			break;
+ 		}
+ 	}
+-	enable_irq(gpio_to_irq(aw86927->irq_gpio));
++	enable_irq(aw86927->i2c->irq);
+ 	if (aw86927->play_mode == AW86927_RTP_MODE &&
+@@ -49,3 +33,3 @@
+ 	aw_info("%s: exit\n", __func__);
+-	pm_qos_remove_request(&pm_qos_req_vb);
++	cpu_latency_qos_remove_request(&pm_qos_req_vb);
+ 	return 0;
+--- aw86927_rtp_work_routine
++++ aw86927_rtp_work_routine
+@@ -40,27 +40,2 @@
+ 
+-	/* how to force exit this call */
+-	if (aw86927->is_custom_wave == 1 && aw86927->state) {
+-		aw_err("%s buffer size %d, availbe size %d\n",
+-		       __func__, aw86927->ram.base_addr >> 2,
+-		       get_rb_avalible_size());
+-		while (get_rb_avalible_size() < aw86927->ram.base_addr &&
+-		       !rb_shoule_exit()) {
+-			mutex_unlock(&aw86927->lock);
+-			ret = wait_event_interruptible(aw86927->stop_wait_q,
+-							(get_rb_avalible_size() >= aw86927->ram.base_addr) ||
+-							rb_shoule_exit());
+-			aw_info("%s  wakeup\n", __func__);
+-			aw_err("%s after wakeup sbuffer size %d, availbe size %d\n",
+-			       __func__, aw86927->ram.base_addr >> 2,
+-			       get_rb_avalible_size());
+-			if (ret == -ERESTARTSYS) {
+-				aw_err("%s wake up by signal return erro\n",
+-				       __func__);
+-					return;
+-			}
+-			mutex_lock(&aw86927->lock);
+-
+-		}
+-	}
+-
+ 	aw86927_haptic_stop(aw86927);
+@@ -79,54 +54,42 @@
+ 		aw86927->rtp_init = 0;
+-		if (aw86927->is_custom_wave == 0) {
+-			aw86927->rtp_file_num = aw86927->effect_id -
+-					aw86927->info.effect_id_boundary;
+-			aw_info("%s: aw86927->rtp_file_num =%d\n", __func__,
+-			       aw86927->rtp_file_num);
+-			if (aw86927->rtp_file_num < 0)
+-				aw86927->rtp_file_num = 0;
+-			if (aw86927->rtp_file_num > (awinic_rtp_name_len - 1))
+-				aw86927->rtp_file_num = awinic_rtp_name_len - 1;
+-			aw86927->rtp_routine_on = 1;
+-			/* fw loaded */
+-			ret = request_firmware(&rtp_file,
+-					awinic_rtp_name[aw86927->rtp_file_num],
+-					aw86927->dev);
+-			if (ret < 0) {
+-				aw_err("%s: failed to read %s\n", __func__,
+-					awinic_rtp_name[aw86927->rtp_file_num]);
+-				aw86927->rtp_routine_on = 0;
+-				pm_relax(aw86927->dev);
+-				mutex_unlock(&aw86927->lock);
+-				return;
+-			}
+-			vfree(aw86927_rtp);
+-			aw86927_rtp = vmalloc(rtp_file->size + sizeof(int));
+-			if (!aw86927_rtp) {
+-				release_firmware(rtp_file);
+-				aw_err("%s: error allocating memory\n",
+-				       __func__);
+-				aw86927->rtp_routine_on = 0;
+-				pm_relax(aw86927->dev);
+-				mutex_unlock(&aw86927->lock);
+-				return;
+-			}
+-			aw86927_rtp->len = rtp_file->size;
+-			aw_info("%s: rtp file:[%s] size = %dbytes\n",
+-				__func__,
++		aw86927->rtp_file_num = aw86927->effect_id -
++				aw86927->info.effect_id_boundary;
++		aw_info("%s: aw86927->rtp_file_num =%d\n", __func__,
++		       aw86927->rtp_file_num);
++		if (aw86927->rtp_file_num < 0)
++			aw86927->rtp_file_num = 0;
++		if (aw86927->rtp_file_num > (awinic_rtp_name_len - 1))
++			aw86927->rtp_file_num = awinic_rtp_name_len - 1;
++		aw86927->rtp_routine_on = 1;
++		/* fw loaded */
++		ret = request_firmware(&rtp_file,
+ 				awinic_rtp_name[aw86927->rtp_file_num],
+-				aw86927_rtp->len);
+-			memcpy(aw86927_rtp->data, rtp_file->data,
+-			       rtp_file->size);
++				aw86927->dev);
++		if (ret < 0) {
++			aw_err("%s: failed to read %s\n", __func__,
++				awinic_rtp_name[aw86927->rtp_file_num]);
++			aw86927->rtp_routine_on = 0;
++			pm_relax(aw86927->dev);
++			mutex_unlock(&aw86927->lock);
++			return;
++		}
++		vfree(aw86927_rtp);
++		aw86927_rtp = vmalloc(rtp_file->size + sizeof(int));
++		if (!aw86927_rtp) {
+ 			release_firmware(rtp_file);
+-		} else {
+-			vfree(aw86927_rtp);
+-			aw86927_rtp = vmalloc(aw86927->ram.base_addr >> 2);
+-			if (!aw86927_rtp) {
+-				aw_err("%s: error allocating memory\n",
+-				       __func__);
+-				pm_relax(aw86927->dev);
+-				mutex_unlock(&aw86927->lock);
+-				return;
+-			}
++			aw_err("%s: error allocating memory\n",
++			       __func__);
++			aw86927->rtp_routine_on = 0;
++			pm_relax(aw86927->dev);
++			mutex_unlock(&aw86927->lock);
++			return;
+ 		}
++		aw86927_rtp->len = rtp_file->size;
++		aw_info("%s: rtp file:[%s] size = %dbytes\n",
++			__func__,
++			awinic_rtp_name[aw86927->rtp_file_num],
++			aw86927_rtp->len);
++		memcpy(aw86927_rtp->data, rtp_file->data,
++		       rtp_file->size);
++		release_firmware(rtp_file);
+ 		aw86927->rtp_init = 1;
+--- aw86927_irq
++++ aw86927_irq
+@@ -27,52 +27,32 @@
+ 			}
+-			if (aw86927->is_custom_wave == 1) {
+-				buf_len = read_rb(aw86927_rtp->data,
+-						  period_size);
+-				aw86927_i2c_writes(aw86927,
+-						AW86927_REG_RTPDATA,
+-						aw86927_rtp->data,
+-						buf_len);
+-				aw86927->rtp_cnt += buf_len;
+-				if (buf_len < period_size) {
+-					aw_info("%s: rtp update complete\n",
++			if ((aw86927_rtp->len - aw86927->rtp_cnt) <
++			    period_size) {
++				buf_len = aw86927_rtp->len -
++						aw86927->rtp_cnt;
++			} else {
++				buf_len = period_size;
++			}
++			aw86927_i2c_writes(aw86927,
++					AW86927_REG_RTPDATA,
++					&aw86927_rtp->
++					data[aw86927->rtp_cnt],
++					buf_len);
++			aw86927->rtp_cnt += buf_len;
++			aw86927_haptic_get_glb_state(aw86927,
++						     &glb_state_val);
++			if ((glb_state_val & 0x0f) == 0) {
++				if (aw86927->rtp_cnt !=
++				    aw86927_rtp->len)
++					aw_err("%s: rtp play suspend!\n",
+ 						__func__);
+-					aw86927_haptic_set_rtp_aei(aw86927,
+-								  false);
+-					aw86927->rtp_cnt = 0;
+-					aw86927->rtp_init = 0;
+-					mutex_unlock(&aw86927->rtp_lock);
+-					break;
+-				}
+-			} else {
+-				if ((aw86927_rtp->len - aw86927->rtp_cnt) <
+-				    period_size) {
+-					buf_len = aw86927_rtp->len -
+-							aw86927->rtp_cnt;
+-				} else {
+-					buf_len = period_size;
+-				}
+-				aw86927_i2c_writes(aw86927,
+-						AW86927_REG_RTPDATA,
+-						&aw86927_rtp->
+-						data[aw86927->rtp_cnt],
+-						buf_len);
+-				aw86927->rtp_cnt += buf_len;
+-				aw86927_haptic_get_glb_state(aw86927,
+-							     &glb_state_val);
+-				if ((glb_state_val & 0x0f) == 0) {
+-					if (aw86927->rtp_cnt !=
+-					    aw86927_rtp->len)
+-						aw_err("%s: rtp play suspend!\n",
+-							__func__);
+-					else
+-						aw_info("%s: rtp update complete!\n",
+-							__func__);
+-					aw86927->rtp_routine_on = 0;
+-					aw86927_haptic_set_rtp_aei(aw86927,
+-								   false);
+-					aw86927->rtp_cnt = 0;
+-					aw86927->rtp_init = 0;
+-					mutex_unlock(&aw86927->rtp_lock);
+-					break;
+-				}
++				else
++					aw_info("%s: rtp update complete!\n",
++						__func__);
++				aw86927->rtp_routine_on = 0;
++				aw86927_haptic_set_rtp_aei(aw86927,
++							   false);
++				aw86927->rtp_cnt = 0;
++				aw86927->rtp_init = 0;
++				mutex_unlock(&aw86927->rtp_lock);
++				break;
+ 			}
+--- aw86927_vibrator_init
++++ aw86927_vibrator_init
+@@ -1,14 +1,7 @@
+ {
+-	int ret = 0;
+ 
+ 	aw_info("%s enter\n", __func__);
+-	ret = sysfs_create_group(&aw86927->i2c->dev.kobj,
+-				 &aw86927_vibrator_attribute_group);
+-	if (ret < 0) {
+-		aw_info("%s error creating sysfs attr files\n", __func__);
+-		return ret;
+-	}
+ 
+-	hrtimer_init(&aw86927->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+-	aw86927->timer.function = aw86927_vibrator_timer_func;
++	hrtimer_setup(&aw86927->timer, aw86927_vibrator_timer_func, CLOCK_MONOTONIC,
++		      HRTIMER_MODE_REL);
+ 	INIT_WORK(&aw86927->vibrator_work, aw86927_vibrator_work_routine);
+--- aw86927_haptic_init
++++ aw86927_haptic_init
+@@ -4,3 +4,2 @@
+ 	mutex_lock(&aw86927->lock);
+-	aw86927_haptic_audio_init(aw86927);
+ 	aw86927_vibrate_params_init(aw86927);
+--- aw86927_haptics_upload_effect
++++ aw86927_haptics_upload_effect
+@@ -67,3 +67,2 @@
+ 		}
+-		aw86927->is_custom_wave = 0;
+ 
+@@ -89,15 +88,2 @@
+ 		}
+-		if (aw86927->effect_id == CUSTOME_WAVE_ID) {
+-			aw86927->activate_mode = AW86927_ACTIVATE_RTP_MODE;
+-			aw_dbg("%s: aw86927->effect_id=%d , aw86927->activate_mode = %d\n",
+-				__func__, aw86927->effect_id,
+-				aw86927->activate_mode);
+-			/*second data*/
+-			data[1] = aw86927->info.rtp_time[aw86927->effect_id]/1000;
+-			/*millisecond data*/
+-			data[2] = aw86927->info.rtp_time[aw86927->effect_id];
+-			aw86927->is_custom_wave = 1;
+-			rb_init();
+-		}
+-
+ 
+--- aw86927_haptics_playback
++++ aw86927_haptics_playback
+@@ -32,3 +32,2 @@
+ 			atomic_set(&aw86927->exit_in_rtp_loop, 1);
+-			rb_force_exit();
+ 			wake_up_interruptible(&aw86927->stop_wait_q);
+--- aw86927_haptics_erase
++++ aw86927_haptics_erase
+@@ -10,3 +10,2 @@
+ 	aw86927->effect_type = 0;
+-	aw86927->is_custom_wave = 0;
+ 	aw86927->duration = 0;
