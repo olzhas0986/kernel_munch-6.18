@@ -133,6 +133,12 @@
 		status = "disabled";
 	};
 
+	ir_vdd: ir-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "ir_vdd";
+		regulator-always-on;
+	};
+
 	qca6390-pmu {
 		compatible = "qcom,qca6390-pmu";
 
@@ -1265,6 +1271,20 @@
 &soc {
 	qcom,dsi-display-primary {
 		compatible = "qcom,dsi-display-primary";
+	};
+};
+
+/* Infrared transmitter, an LED on a SPI data line */
+&spi2 {
+	pinctrl-0 = <&qup_spi2_data_clk>, <&qup_spi2_cs>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	infrared@0 {
+		compatible = "ir-spi-led";
+		reg = <0>;
+		spi-max-frequency = <19200000>;
+		power-supply = <&ir_vdd>;
 	};
 };
 
