@@ -360,7 +360,11 @@ int mhi_alloc_bhie_table(struct mhi_controller *mhi_cntrl,
 			 struct image_info **image_info,
 			 size_t alloc_size)
 {
-	size_t seg_size = mhi_cntrl->seg_len;
+	/*
+	 * seg_len also selects BHIe for the first image; a controller that loads it
+	 * over BHI and only wants an RDDM table leaves it 0.
+	 */
+	size_t seg_size = mhi_cntrl->seg_len ?: SZ_512K;
 	int segments = DIV_ROUND_UP(alloc_size, seg_size) + 1;
 	int i;
 	struct image_info *img_info;
