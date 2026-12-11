@@ -91,8 +91,8 @@
 		compatible = "simple-battery";
 		charge-full-design-microamp-hours = <4500000>;
 		voltage-max-design-microvolt = <4450000>;
-		/* Less than the stock firmware uses */
-		constant-charge-voltage-max-microvolt = <4400000>;
+		/* The float voltage of stock outside of 15-45 degC, 4.48 V in them */
+		constant-charge-voltage-max-microvolt = <4450000>;
 		constant-charge-current-max-microamp = <3000000>;
 	};
 

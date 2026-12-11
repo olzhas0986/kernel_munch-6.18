@@ -380,11 +380,11 @@ enum smb_generation {
 
 #define SDP_CURRENT_UA					500000
 #define CDP_CURRENT_UA					1500000
-#define DCP_CURRENT_UA					1500000
+#define DCP_CURRENT_UA					1600000
 #define CURRENT_MAX_UA					DCP_CURRENT_UA
 
 /* Quick Charge, up to 9 V */
-#define HVDCP_CURRENT_UA				1500000
+#define HVDCP_CURRENT_UA				2000000
 #define HVDCP_RAISE_CURRENT_UA				1000000
 #define HVDCP_STOP_UV					8800000
 #define HVDCP_MIN_UV					7500000
