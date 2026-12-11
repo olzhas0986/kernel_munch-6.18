@@ -769,6 +769,20 @@
 	};
 };
 
+&i2c15 {
+	clock-frequency = <400000>;
+	status = "okay";
+
+	vibrator@5a {
+		compatible = "awinic,aw86927";
+		reg = <0x5a>;
+		interrupts-extended = <&tlmm 129 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&tlmm 130 GPIO_ACTIVE_LOW>;
+		pinctrl-0 = <&vibrator_default>;
+		pinctrl-names = "default";
+	};
+};
+
 &i2c16 {
 	clock-frequency = <400000>;
 	status = "okay";
@@ -1332,6 +1346,22 @@
 		function = "mi2s2_data1";
 		drive-strength = <8>;
 		bias-disable;
+	};
+
+	vibrator_default: vibrator-default-state {
+		int-pins {
+			pins = "gpio129";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+
+		reset-pins {
+			pins = "gpio130";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
 	};
 
 	ts_int_reset_default: ts-int-reset-default-state {
