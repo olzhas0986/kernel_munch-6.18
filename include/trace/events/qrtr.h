@@ -112,6 +112,63 @@ TRACE_EVENT(qrtr_ns_message,
 	)
 );
 
+/*
+ * One packet on a QRTR endpoint: received (rx), sent (tx) or received and dropped
+ * (drop: no such port or a full socket). For data packets the first bytes of the
+ * payload are the QMI header: type, transaction id, message id, length.
+ */
+TRACE_EVENT(qrtr_pkt,
+
+	TP_PROTO(char dir, unsigned int type, unsigned int src_node, unsigned int src_port,
+		 unsigned int dst_node, unsigned int dst_port, unsigned int size,
+		 bool confirm_rx, const void *payload, unsigned int plen),
+
+	TP_ARGS(dir, type, src_node, src_port, dst_node, dst_port, size, confirm_rx,
+		payload, plen),
+
+	TP_STRUCT__entry(
+		__field(char, dir)
+		__field(unsigned int, type)
+		__field(unsigned int, src_node)
+		__field(unsigned int, src_port)
+		__field(unsigned int, dst_node)
+		__field(unsigned int, dst_port)
+		__field(unsigned int, size)
+		__field(bool, confirm_rx)
+		__field(u8, qmi_type)
+		__field(u16, qmi_txn)
+		__field(u16, qmi_msg)
+		/* the QMI TLVs too, to see what the stock daemons ask the modem */
+		__dynamic_array(u8, data, min(plen, 160U))
+	),
+
+	TP_fast_assign(
+		const u8 *p = payload;
+
+		__entry->dir = dir;
+		__entry->type = type;
+		__entry->src_node = src_node;
+		__entry->src_port = src_port;
+		__entry->dst_node = dst_node;
+		__entry->dst_port = dst_port;
+		__entry->size = size;
+		__entry->confirm_rx = confirm_rx;
+		__entry->qmi_type = plen >= 7 ? p[0] : 0xff;
+		__entry->qmi_txn = plen >= 7 ? p[1] | p[2] << 8 : 0;
+		__entry->qmi_msg = plen >= 7 ? p[3] | p[4] << 8 : 0;
+		memcpy(__get_dynamic_array(data), payload, __get_dynamic_array_len(data));
+	),
+
+	TP_printk("%s type=%u %u:%x->%u:%x size=%u%s qmi=%u/%u/0x%04x %s",
+		  __entry->dir == 'r' ? "rx" : __entry->dir == 't' ? "tx" : "DROP",
+		  __entry->type, __entry->src_node, __entry->src_port,
+		  __entry->dst_node, __entry->dst_port, __entry->size,
+		  __entry->confirm_rx ? " confirm" : "",
+		  __entry->qmi_type, __entry->qmi_txn, __entry->qmi_msg,
+		  __print_hex_str(__get_dynamic_array(data), __get_dynamic_array_len(data))
+	)
+);
+
 #endif /* _TRACE_QRTR_H */
 
 /* This part must be outside protection */

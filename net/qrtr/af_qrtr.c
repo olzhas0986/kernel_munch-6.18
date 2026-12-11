@@ -14,6 +14,7 @@
 #include <net/sock.h>
 
 #include "qrtr.h"
+#include <trace/events/qrtr.h>
 
 #define QRTR_PROTO_VER_1 1
 #define QRTR_PROTO_VER_2 3
@@ -381,6 +382,10 @@ static int qrtr_node_enqueue(struct qrtr_node *node, struct sk_buff *skb,
 	hdr->size = cpu_to_le32(len);
 	hdr->confirm_rx = cpu_to_le32(!!confirm_rx);
 
+	trace_qrtr_pkt('t', type, from->sq_node, from->sq_port,
+		       le32_to_cpu(hdr->dst_node_id), le32_to_cpu(hdr->dst_port_id), len,
+		       confirm_rx, skb->data + sizeof(*hdr), len);
+
 	rc = skb_put_padto(skb, ALIGN(len, 4) + sizeof(*hdr));
 
 	if (!rc) {
@@ -533,6 +538,9 @@ int qrtr_endpoint_post(struct qrtr_endpoint *ep, const void *data, size_t len)
 
 	skb_put_data(skb, data + hdrlen, size);
 
+	trace_qrtr_pkt('r', cb->type, cb->src_node, cb->src_port, cb->dst_node,
+		       cb->dst_port, size, cb->confirm_rx, skb->data, size);
+
 	qrtr_node_assign(node, cb->src_node);
 
 	if (cb->type == QRTR_TYPE_NEW_SERVER) {
@@ -559,10 +567,15 @@ int qrtr_endpoint_post(struct qrtr_endpoint *ep, const void *data, size_t len)
 		qrtr_tx_resume(node, skb);
 	} else {
 		ipc = qrtr_port_lookup(cb->dst_port);
-		if (!ipc)
+		if (!ipc) {
+			trace_qrtr_pkt('d', cb->type, cb->src_node, cb->src_port, cb->dst_node,
+				       cb->dst_port, size, cb->confirm_rx, skb->data, size);
 			goto err;
+		}
 
 		if (sock_queue_rcv_skb(&ipc->sk, skb)) {
+			trace_qrtr_pkt('d', cb->type, cb->src_node, cb->src_port, cb->dst_node,
+				       cb->dst_port, size, cb->confirm_rx, skb->data, size);
 			qrtr_port_put(ipc);
 			goto err;
 		}
