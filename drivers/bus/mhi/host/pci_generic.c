@@ -9,6 +9,7 @@
  */
 
 #include <linux/delay.h>
+#include <linux/devcoredump.h>
 #include <linux/device.h>
 #include <linux/firmware.h>
 #include <linux/mhi.h>
@@ -16,6 +17,7 @@
 #include <linux/pci.h>
 #include <linux/pm_runtime.h>
 #include <linux/timer.h>
+#include <linux/vmalloc.h>
 #include <linux/workqueue.h>
 
 #define MHI_PCI_DEFAULT_BAR_NUM 0
@@ -1204,6 +1206,7 @@ struct mhi_pci_device {
 	struct mhi_controller mhi_cntrl;
 	struct pci_saved_state *pci_state;
 	struct work_struct recovery_work;
+	struct work_struct rddm_work;
 	struct timer_list health_check_timer;
 	unsigned long status;
 	bool no_m3;
@@ -1223,13 +1226,73 @@ static void mhi_pci_write_reg(struct mhi_controller *mhi_cntrl,
 	writel(val, addr);
 }
 
+/*
+ * The modem's RAM dump (RDDM): read it over BHIe once the device is in the RDDM
+ * execution environment and hand it to devcoredump (/sys/class/devcoredump).
+ */
+static void mhi_pci_rddm_work(struct work_struct *work)
+{
+	struct mhi_pci_device *mhi_pdev = container_of(work, struct mhi_pci_device, rddm_work);
+	struct mhi_controller *mhi_cntrl = &mhi_pdev->mhi_cntrl;
+	struct pci_dev *pdev = to_pci_dev(mhi_cntrl->cntrl_dev);
+	struct image_info *img = mhi_cntrl->rddm_image;
+	size_t total = 0, off = 0;
+	void *dump;
+	int ret;
+	u32 i;
+
+	if (!img)
+		return;
+
+	ret = mhi_download_rddm_image(mhi_cntrl, false);
+	dev_warn(&pdev->dev, "RDDM download: %d\n", ret);
+
+	/* the last entry is the vector table */
+	for (i = 0; i + 1 < img->entries; i++)
+		total += img->mhi_buf[i].len;
+	dump = vmalloc(total);
+	if (!dump) {
+		dev_err(&pdev->dev, "no memory for a RAM dump of %zu bytes\n", total);
+		return;
+	}
+	for (i = 0; i + 1 < img->entries; i++) {
+		memcpy(dump + off, img->mhi_buf[i].buf, img->mhi_buf[i].len);
+		off += img->mhi_buf[i].len;
+	}
+	dev_warn(&pdev->dev, "RAM dump of %zu bytes in devcoredump\n", total);
+	dev_coredumpv(&pdev->dev, dump, total, GFP_KERNEL);
+}
+
+static const char *const mhi_pci_cb_names[] = {
+	[MHI_CB_IDLE] = "idle",
+	[MHI_CB_PENDING_DATA] = "pending data",
+	[MHI_CB_LPM_ENTER] = "LPM enter",
+	[MHI_CB_LPM_EXIT] = "LPM exit",
+	[MHI_CB_EE_RDDM] = "EE RDDM",
+	[MHI_CB_EE_MISSION_MODE] = "EE mission mode",
+	[MHI_CB_SYS_ERROR] = "SYS_ERROR",
+	[MHI_CB_FATAL_ERROR] = "FATAL_ERROR",
+	[MHI_CB_BW_REQ] = "bandwidth request",
+};
+
 static void mhi_pci_status_cb(struct mhi_controller *mhi_cntrl,
 			      enum mhi_callback cb)
 {
 	struct pci_dev *pdev = to_pci_dev(mhi_cntrl->cntrl_dev);
+	struct mhi_pci_device *mhi_pdev = pci_get_drvdata(pdev);
 
-	/* Nothing to do for now */
+	dev_info(&pdev->dev, "status: %s (%u), MHI state %u, EE %u\n",
+		 cb < ARRAY_SIZE(mhi_pci_cb_names) && mhi_pci_cb_names[cb] ?
+		 mhi_pci_cb_names[cb] : "?", cb,
+		 mhi_get_mhi_state(mhi_cntrl), mhi_get_exec_env(mhi_cntrl));
+
 	switch (cb) {
+	case MHI_CB_EE_RDDM:
+		dev_warn(&pdev->dev, "firmware crashed, in RDDM\n");
+		pm_runtime_forbid(&pdev->dev);
+		if (mhi_pdev)
+			queue_work(system_long_wq, &mhi_pdev->rddm_work);
+		break;
 	case MHI_CB_FATAL_ERROR:
 	case MHI_CB_SYS_ERROR:
 		dev_warn(&pdev->dev, "firmware crashed (%u)\n", cb);
@@ -1478,6 +1541,11 @@ module_param(sdx55_flashless, bool, 0444);
 MODULE_PARM_DESC(sdx55_flashless,
 		 "The device 17cb:0306 17cb:010c is an SDX55M without flash, not a Foxconn T99W175");
 
+/* Room for the RAM dump the modem without flash offers when it crashes; 0: none */
+static unsigned int sdx55_rddm_mb;
+module_param(sdx55_rddm_mb, uint, 0444);
+MODULE_PARM_DESC(sdx55_rddm_mb, "RAM dump buffer for the SDX55M without flash, MiB (0: off)");
+
 static int mhi_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 {
 	const struct mhi_pci_dev_info *info = (struct mhi_pci_dev_info *) id->driver_data;
@@ -1517,6 +1585,7 @@ static int mhi_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 		return -ENOMEM;
 
 	INIT_WORK(&mhi_pdev->recovery_work, mhi_pci_recovery_work);
+	INIT_WORK(&mhi_pdev->rddm_work, mhi_pci_rddm_work);
 
 	if (pdev->is_virtfn && info->vf_config)
 		mhi_cntrl_config = info->vf_config;
@@ -1536,6 +1605,10 @@ static int mhi_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	mhi_cntrl->iova_start = 0;
 	mhi_cntrl->iova_stop = (dma_addr_t)DMA_BIT_MASK(dma_data_width);
 	mhi_cntrl->fw_image = info->fw;
+	if (info == &mhi_qcom_sdx55_flashless_info && sdx55_rddm_mb) {
+		mhi_cntrl->rddm_size = (size_t)sdx55_rddm_mb << 20;
+		dev_info(&pdev->dev, "RDDM buffer: %u MiB\n", sdx55_rddm_mb);
+	}
 	mhi_cntrl->edl_image = info->edl;
 	mhi_cntrl->no_m3 = info->no_m3;
 
