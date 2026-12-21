@@ -1891,6 +1891,14 @@ struct drm_connector_cec {
  * span multiple monitors).
  */
 struct drm_connector {
+#ifdef CONFIG_QCOM_SDE_DISPLAY
+	struct drm_panel *panel;
+	u32 color_enc_fmt;
+	u32 hdr_eotf;
+	u32 hdr_max_luminance, hdr_avg_luminance, hdr_min_luminance;
+	bool hdr_supported, hdr_metadata_type_one;
+	u8 hdr_plus_app_ver;
+#endif
 	/** @dev: parent DRM device */
 	struct drm_device *dev;
 	/** @kdev: kernel device for sysfs attributes */

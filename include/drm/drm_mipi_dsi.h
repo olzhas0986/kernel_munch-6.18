@@ -20,6 +20,8 @@ struct drm_dsc_picture_parameter_set;
 #define MIPI_DSI_MSG_REQ_ACK	BIT(0)
 /* use Low Power Mode to transmit message */
 #define MIPI_DSI_MSG_USE_LPM	BIT(1)
+/* msm-4.19 downstream: last command of a batch (QCOM SDE DSI) */
+#define MIPI_DSI_MSG_LASTCOMMAND	BIT(3)
 
 /**
  * struct mipi_dsi_msg - read/write DSI buffer
@@ -32,6 +34,10 @@ struct drm_dsc_picture_parameter_set;
  * @rx_buf: data to be read, or NULL
  */
 struct mipi_dsi_msg {
+#ifdef CONFIG_QCOM_SDE_DISPLAY
+	u32 ctrl;
+	u32 wait_ms;
+#endif
 	u8 channel;
 	u8 type;
 	u16 flags;

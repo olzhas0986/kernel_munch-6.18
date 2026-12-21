@@ -203,6 +203,9 @@ struct drm_panel_follower {
  * struct drm_panel - DRM panel object
  */
 struct drm_panel {
+#ifdef CONFIG_QCOM_SDE_DISPLAY
+	struct blocking_notifier_head nh;
+#endif
 	/**
 	 * @dev:
 	 *

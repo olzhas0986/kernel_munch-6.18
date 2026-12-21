@@ -13,6 +13,7 @@ source "drivers/vendor/kgsl/Kconfig"
 endif
 
 if DRM
+source "drivers/vendor/qcom-sde/Kconfig"
 endif
 
 if INPUT_MISC

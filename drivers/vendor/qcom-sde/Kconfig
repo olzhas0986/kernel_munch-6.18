@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config QCOM_SDE_DISPLAY
+	bool "Downstream Qualcomm SDE display for SM8250"
+	depends on ARCH_QCOM && ARM64 && OF && COMMON_CLK && IOMMU_SUPPORT
+	depends on DRM=y && DRM_MSM=n
+	depends on BACKLIGHT_CLASS_DEVICE=y && INTERCONNECT && PM && DEBUG_FS
+	select DRM_KMS_HELPER
+	select DRM_MIPI_DSI
+	select DRM_DISPLAY_HELPER
+	select DRM_DISPLAY_DP_HELPER
+	select DRM_DISPLAY_DSC_HELPER
+	select SYNC_FILE
+	select REGULATOR
+	help
+	  Build the downstream msm_drm display stack for Xiaomi munch.
+	  Disable upstream DRM_MSM and the standalone L11R panel first.

@@ -1651,10 +1651,16 @@ EXPORT_SYMBOL(drm_mode_equal_no_clocks_no_stereo);
 static enum drm_mode_status
 drm_mode_validate_basic(const struct drm_display_mode *mode)
 {
+	unsigned int allowed = DRM_MODE_FLAG_ALL;
+
 	if (mode->type & ~DRM_MODE_TYPE_ALL)
 		return MODE_BAD;
 
-	if (mode->flags & ~DRM_MODE_FLAG_ALL)
+#ifdef CONFIG_QCOM_SDE_DISPLAY
+	/* SDE exposes RGB/YUV capability, video/command and seamless flags. */
+	allowed |= BIT(23) | BIT(24) | BIT(29) | BIT(30) | BIT(31);
+#endif
+	if (mode->flags & ~allowed)
 		return MODE_BAD;
 
 	if ((mode->flags & DRM_MODE_FLAG_3D_MASK) > DRM_MODE_FLAG_3D_MAX)
@@ -2666,6 +2672,11 @@ int drm_mode_convert_umode(struct drm_device *dev,
 		return -ERANGE;
 
 	out->clock = in->clock;
+#ifdef CONFIG_QCOM_SDE_DISPLAY
+	out->vrefresh = in->vrefresh;
+	out->private = NULL;
+	out->private_flags = 0;
+#endif
 	out->hdisplay = in->hdisplay;
 	out->hsync_start = in->hsync_start;
 	out->hsync_end = in->hsync_end;
