@@ -16,6 +16,7 @@ obj-$(CONFIG_FUEL_GAUGE_BQ27Z561_MUNCH)	+= soc/sysfs_links.o
 obj-$(CONFIG_CNSS_UTILS)			+= wlan/cnss_utils/
 obj-$(CONFIG_WCNSS_MEM_PRE_ALLOC)		+= wlan/cnss_prealloc/
 obj-$(CONFIG_CNSS_GENL)				+= wlan/cnss_genl/
+obj-$(CONFIG_QCA_CLD_WLAN)			+= wlan/qcacld-3.0/
 obj-y						+= power/qcom/ power/ti/
 obj-y						+= usbpd/
 obj-$(CONFIG_QCOM_ABL_DT_FIXUP)			+= soc/abl_dt_fixup.o

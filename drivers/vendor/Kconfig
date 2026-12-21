@@ -83,6 +83,9 @@ source "drivers/vendor/wlan/cnss_genl/Kconfig"
 
 endif
 
+if STAGING
+source "drivers/vendor/wlan/qcacld-3.0/Kconfig"
+endif
 
 
 if POWER_SUPPLY
