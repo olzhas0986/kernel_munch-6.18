@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config TOUCHSCREEN_FOCALTECH_3658U
+	tristate "FocalTech FT3658U touchscreen, the driver of the stock kernel"
+	depends on SPI && DRM
+	select DRM_PANEL
+	help
+	  The driver of Xiaomi's kernel for the POCO F4, with the gestures
+	  (double tap to wake) and /sys/touchpanel. It never writes the
+	  flash of the controller.

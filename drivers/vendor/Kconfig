@@ -21,6 +21,19 @@ if INPUT_MISC
 
 endif
 
+if INPUT_TOUCHSCREEN
+config TOUCHSCREEN_XIAOMI_TOUCHFEATURE
+	bool "Xiaomi touch feature (/dev/xiaomi-touch, /sys/class/touch)"
+	help
+	  msm-4.19 xiaomi_touch: touchfeature HAL ioctls and palm/p-sensor
+	  sysfs nodes used by the vendor sensors.touch HAL.
+
+config TOUCHSCREEN_SUPPORT_NEW_GAME_MODE
+	bool "Xiaomi touch: new game mode (aim sensitivity etc.)"
+	depends on TOUCHSCREEN_XIAOMI_TOUCHFEATURE
+source "drivers/vendor/input/focaltech_3658u/Kconfig"
+
+endif
 
 
 

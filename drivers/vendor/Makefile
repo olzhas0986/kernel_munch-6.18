@@ -3,6 +3,8 @@
 obj-$(CONFIG_MUNCH_QSEECOM)			+= qseecom/
 obj-$(CONFIG_QCOM_KGSL)				+= kgsl/
 obj-$(CONFIG_QCOM_SDE_DISPLAY)			+= qcom-sde/
+obj-y						+= input/xiaomi/
+obj-$(CONFIG_TOUCHSCREEN_FOCALTECH_3658U)	+= input/focaltech_3658u/
 obj-$(CONFIG_FUEL_GAUGE_BQ27Z561_MUNCH)	+= soc/sysfs_links.o
 obj-y						+= power/qcom/ power/ti/
 obj-y						+= usbpd/
