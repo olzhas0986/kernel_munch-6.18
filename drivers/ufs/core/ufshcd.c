@@ -9516,12 +9516,150 @@ static struct ufs_hba_variant_params ufs_hba_vps = {
 	.ondemand_data.downdifferential	= 5,
 };
 
+/*
+ * The query ioctl of the Qualcomm downstream kernels, read-only.
+ *
+ * Android's vendor RPMB service (librpmb, run by qseecomd) finds the RPMB
+ * well-known LU and its size by issuing UFS_IOCTL_QUERY on the SCSI generic
+ * node of that LU, and refuses to start any QSEECOM listener when it cannot.
+ * Only the read opcodes are accepted: the downstream driver also lets user
+ * space set bBootLunEn, which is not something to hand out here.
+ */
+#define UFS_IOCTL_QUERY			0x5388
+
+struct ufs_ioctl_query_data {
+	__u32 opcode;
+	__u8 idn;
+	__u16 buf_size;
+	__u8 buffer[];
+};
+
+static int ufshcd_query_ioctl(struct ufs_hba *hba, u8 lun, void __user *buffer)
+{
+	struct ufs_ioctl_query_data data;
+	u8 *desc __free(kfree) = NULL;
+	void *out;
+	int length = 0;
+	u8 index = 0;
+	bool flag;
+	u32 att;
+	int err;
+
+	if (copy_from_user(&data, buffer, sizeof(data)))
+		return -EFAULT;
+
+	switch (data.opcode) {
+	case UPIU_QUERY_OPCODE_READ_DESC:
+		switch (data.idn) {
+		case QUERY_DESC_IDN_DEVICE:
+		case QUERY_DESC_IDN_CONFIGURATION:
+		case QUERY_DESC_IDN_INTERCONNECT:
+		case QUERY_DESC_IDN_GEOMETRY:
+		case QUERY_DESC_IDN_POWER:
+			break;
+		case QUERY_DESC_IDN_UNIT:
+			if (!ufs_is_valid_unit_desc_lun(&hba->dev_info, lun))
+				return -EINVAL;
+			index = lun;
+			break;
+		default:
+			return -EINVAL;
+		}
+		length = min_t(int, QUERY_DESC_MAX_SIZE, data.buf_size);
+		desc = kzalloc(QUERY_DESC_MAX_SIZE, GFP_KERNEL);
+		if (!desc)
+			return -ENOMEM;
+		err = ufshcd_query_descriptor_retry(hba, data.opcode, data.idn,
+						    index, 0, desc, &length);
+		data.buf_size = min_t(int, data.buf_size, length);
+		out = desc;
+		break;
+	case UPIU_QUERY_OPCODE_READ_ATTR:
+		switch (data.idn) {
+		case QUERY_ATTR_IDN_BOOT_LU_EN:
+		case QUERY_ATTR_IDN_POWER_MODE:
+		case QUERY_ATTR_IDN_ACTIVE_ICC_LVL:
+		case QUERY_ATTR_IDN_OOO_DATA_EN:
+		case QUERY_ATTR_IDN_BKOPS_STATUS:
+		case QUERY_ATTR_IDN_PURGE_STATUS:
+		case QUERY_ATTR_IDN_MAX_DATA_IN:
+		case QUERY_ATTR_IDN_MAX_DATA_OUT:
+		case QUERY_ATTR_IDN_REF_CLK_FREQ:
+		case QUERY_ATTR_IDN_CONF_DESC_LOCK:
+		case QUERY_ATTR_IDN_MAX_NUM_OF_RTT:
+		case QUERY_ATTR_IDN_EE_CONTROL:
+		case QUERY_ATTR_IDN_EE_STATUS:
+		case QUERY_ATTR_IDN_SECONDS_PASSED:
+			break;
+		case QUERY_ATTR_IDN_DYN_CAP_NEEDED:
+		case QUERY_ATTR_IDN_CORR_PRG_BLK_NUM:
+			index = lun;
+			break;
+		default:
+			return -EINVAL;
+		}
+		err = ufshcd_query_attr(hba, data.opcode, data.idn, index, 0,
+					&att);
+		data.buf_size = sizeof(att);
+		out = &att;
+		break;
+	case UPIU_QUERY_OPCODE_READ_FLAG:
+		switch (data.idn) {
+		case QUERY_FLAG_IDN_FDEVICEINIT:
+		case QUERY_FLAG_IDN_PERMANENT_WPE:
+		case QUERY_FLAG_IDN_PWR_ON_WPE:
+		case QUERY_FLAG_IDN_BKOPS_EN:
+		case QUERY_FLAG_IDN_PURGE_ENABLE:
+		case QUERY_FLAG_IDN_FPHYRESOURCEREMOVAL:
+		case QUERY_FLAG_IDN_BUSY_RTC:
+			break;
+		default:
+			return -EINVAL;
+		}
+		err = ufshcd_query_flag(hba, data.opcode, data.idn, 0, &flag);
+		data.buf_size = 1;
+		out = &flag;
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	if (err)
+		return err;
+
+	if (copy_to_user(buffer, &data, sizeof(data)) ||
+	    copy_to_user(buffer + sizeof(data), out, data.buf_size))
+		return -EFAULT;
+
+	return 0;
+}
+
+static int ufshcd_ioctl(struct scsi_device *sdev, unsigned int cmd,
+			void __user *buffer)
+{
+	struct ufs_hba *hba = shost_priv(sdev->host);
+	int err;
+
+	if (cmd != UFS_IOCTL_QUERY)
+		return -ENOIOCTLCMD;
+	if (!buffer)
+		return -EINVAL;
+
+	ufshcd_rpm_get_sync(hba);
+	err = ufshcd_query_ioctl(hba, ufshcd_scsi_to_upiu_lun(sdev->lun),
+				 buffer);
+	ufshcd_rpm_put_sync(hba);
+
+	return err;
+}
+
 static const struct scsi_host_template ufshcd_driver_template = {
 	.module			= THIS_MODULE,
 	.name			= UFSHCD,
 	.proc_name		= UFSHCD,
 	.map_queues		= ufshcd_map_queues,
 	.queuecommand		= ufshcd_queuecommand,
+	.ioctl			= ufshcd_ioctl,
 	.mq_poll		= ufshcd_poll,
 	.sdev_init		= ufshcd_sdev_init,
 	.sdev_configure		= ufshcd_sdev_configure,
