@@ -49,6 +49,7 @@ enum qcom_scm_arg_types {
  * @arginfo:	Metadata describing the arguments in args[]
  * @args:	The array of arguments for the secure syscall
  * @owner: Owner identifier
+ * @no_retry: Allow callers that release locks between retries to handle busy.
  */
 struct qcom_scm_desc {
 	u32 svc;
@@ -56,6 +57,7 @@ struct qcom_scm_desc {
 	u32 arginfo;
 	u64 args[MAX_QCOM_SCM_ARGS];
 	u32 owner;
+	bool no_retry;
 };
 
 /**
@@ -66,6 +68,7 @@ struct qcom_scm_res {
 	u64 result[MAX_QCOM_SCM_RETS];
 };
 
+int qcom_scm_munch_call(u32 id, u32 info, const u64 *args, u64 *out, bool no_retry);
 int qcom_scm_wait_for_wq_completion(u32 wq_ctx);
 int scm_get_wq_ctx(u32 *wq_ctx, u32 *flags, u32 *more_pending);
 

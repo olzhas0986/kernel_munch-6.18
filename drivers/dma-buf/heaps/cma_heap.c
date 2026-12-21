@@ -397,12 +397,31 @@ static int __init __add_cma_heap(struct cma *cma, const char *name)
 	return 0;
 }
 
+#ifdef CONFIG_MUNCH_QSEECOM
+static int __init add_munch_heap(struct cma *area, void *unused)
+{
+	const char *name = cma_get_name(area);
+
+	if (!strcmp(name, "sdsp_region"))
+		return __add_cma_heap(area, "adsp");
+	if (!strcmp(name, "qsecom") || !strcmp(name, "qsecom_ta") ||
+	    !strcmp(name, "user_contig"))
+		return __add_cma_heap(area, name);
+	return 0;
+}
+#endif
+
 static int __init add_default_cma_heap(void)
 {
 	struct cma *default_cma = dev_get_cma_area(NULL);
 	const char *legacy_cma_name;
 	int ret;
 
+#ifdef CONFIG_MUNCH_QSEECOM
+	ret = cma_for_each_area(add_munch_heap, NULL);
+	if (ret)
+		return ret;
+#endif
 	if (!default_cma)
 		return 0;
 
