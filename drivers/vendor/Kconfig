@@ -59,6 +59,7 @@ endif
 
 source "drivers/vendor/techpack/camera/Kconfig"
 source "drivers/vendor/media/synx/Kconfig"
+source "drivers/vendor/media/cvp/Kconfig"
 
 config MUNCH_AUDIO
 	bool "Xiaomi munch: downstream 4.19 techpack audio (APR/q6/bolero/kona)"

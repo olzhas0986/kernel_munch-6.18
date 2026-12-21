@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config MSM_CVP_V4L2
+	bool "Qualcomm SM8250 Computer Vision Processor"
+	depends on MSM_GLOBAL_SYNX && VIDEO_DEV && RPMSG && QCOM_MDT_LOADER
+	select VIDEOBUF2_CORE
