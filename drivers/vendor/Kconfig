@@ -57,6 +57,7 @@ source "drivers/vendor/input/focaltech_3658u/Kconfig"
 
 endif
 
+source "drivers/vendor/media/synx/Kconfig"
 
 config MUNCH_AUDIO
 	bool "Xiaomi munch: downstream 4.19 techpack audio (APR/q6/bolero/kona)"
