@@ -14,6 +14,9 @@
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
+#include <linux/regulator/driver.h>
+#include <linux/regulator/machine.h>
+#include <linux/mutex.h>
 #include <linux/reset.h>
 #include <linux/slab.h>
 
@@ -134,6 +137,9 @@ struct qcom_snps_hsphy {
 	struct regulator_bulk_data vregs[SNPS_HS_NUM_VREGS];
 
 	bool phy_initialized;
+	bool dpdm_enable;
+	struct mutex dpdm_lock;
+	struct regulator_desc dpdm_rdesc;
 	enum phy_mode mode;
 	struct phy_override_seq update_seq_cfg[NUM_HSPHY_TUNING_PARAMS];
 };
@@ -383,6 +389,10 @@ static const struct override_param_map sc7280_snps_7nm_phy[] = {
 	{},
 };
 
+static struct qcom_snps_hsphy *munch_hsphy;
+static bool munch_vbus_valid = true;
+void qcom_snps_hsphy_munch_vbus(bool on);
+
 static int qcom_snps_hsphy_init(struct phy *phy)
 {
 	struct qcom_snps_hsphy *hsphy = phy_get_drvdata(phy);
@@ -432,6 +442,7 @@ static int qcom_snps_hsphy_init(struct phy *phy)
 					VBUSVLDEXTSEL0, VBUSVLDEXTSEL0);
 	qcom_snps_hsphy_write_mask(hsphy->base, USB2_PHY_USB_PHY_HS_PHY_CTRL1,
 					VBUSVLDEXT0, VBUSVLDEXT0);
+	munch_hsphy = hsphy;
 
 	for (i = 0; i < ARRAY_SIZE(hsphy->update_seq_cfg); i++) {
 		if (hsphy->update_seq_cfg[i].need_update)
@@ -465,6 +476,8 @@ static int qcom_snps_hsphy_init(struct phy *phy)
 					UTMI_PHY_CMN_CTRL_OVERRIDE_EN, 0);
 
 	hsphy->phy_initialized = true;
+	if (!munch_vbus_valid)
+		qcom_snps_hsphy_munch_vbus(false);
 
 	return 0;
 
@@ -480,7 +493,11 @@ static int qcom_snps_hsphy_exit(struct phy *phy)
 {
 	struct qcom_snps_hsphy *hsphy = phy_get_drvdata(phy);
 
-	reset_control_assert(hsphy->phy_reset);
+	/* The charger detection may be using the data lines, see below */
+	guard(mutex)(&hsphy->dpdm_lock);
+
+	if (!hsphy->dpdm_enable)
+		reset_control_assert(hsphy->phy_reset);
 	clk_bulk_disable_unprepare(hsphy->num_clks, hsphy->clks);
 	regulator_bulk_disable(ARRAY_SIZE(hsphy->vregs), hsphy->vregs);
 	hsphy->phy_initialized = false;
@@ -561,6 +578,95 @@ static void qcom_snps_hsphy_read_override_param_seq(struct device *dev)
 	}
 }
 
+/* munch: SMB5/usbpd tell us about VBUS (role != NONE); without it the PHY
+ * keeps the D+ pull-up and BC1.2/APSD sees a FLOAT charger. */
+void qcom_snps_hsphy_munch_vbus(bool on)
+{
+	struct qcom_snps_hsphy *hsphy = munch_hsphy;
+
+	munch_vbus_valid = on;
+	if (!hsphy || !hsphy->phy_initialized)
+		return;
+	qcom_snps_hsphy_write_mask(hsphy->base, USB2_PHY_USB_PHY_HS_PHY_CTRL1,
+				   VBUSVLDEXT0, on ? VBUSVLDEXT0 : 0);
+	if (!on)
+		qcom_snps_hsphy_write_mask(hsphy->base, USB2_PHY_USB_PHY_UTMI_CTRL0,
+					   OPMODE_MASK, OPMODE_NONDRIVING);
+	else
+		qcom_snps_hsphy_write_mask(hsphy->base, USB2_PHY_USB_PHY_UTMI_CTRL0,
+					   OPMODE_MASK, OPMODE_NORMAL);
+	qcom_snps_hsphy_write_mask(hsphy->base, USB2_PHY_USB_PHY_CFG0,
+				   UTMI_PHY_DATAPATH_CTRL_OVERRIDE_EN,
+				   on ? 0 : UTMI_PHY_DATAPATH_CTRL_OVERRIDE_EN);
+}
+EXPORT_SYMBOL_GPL(qcom_snps_hsphy_munch_vbus);
+
+/* msm-4.19 "dpdm" regulator: PMIC charger detection (APSD) needs the PHY
+ * powered and in UTMI non-driving mode so D+/D- are high-Z. */
+static int qcom_snps_dpdm_enable(struct regulator_dev *rdev)
+{
+	struct qcom_snps_hsphy *hsphy = rdev_get_drvdata(rdev);
+	int ret = 0;
+
+	mutex_lock(&hsphy->dpdm_lock);
+	if (!hsphy->dpdm_enable) {
+		ret = regulator_bulk_enable(ARRAY_SIZE(hsphy->vregs), hsphy->vregs);
+		if (ret)
+			goto out;
+		ret = clk_bulk_prepare_enable(hsphy->num_clks, hsphy->clks);
+		if (ret) {
+			regulator_bulk_disable(ARRAY_SIZE(hsphy->vregs), hsphy->vregs);
+			goto out;
+		}
+		if (!hsphy->phy_initialized) {
+			reset_control_assert(hsphy->phy_reset);
+			usleep_range(100, 150);
+			reset_control_deassert(hsphy->phy_reset);
+			qcom_snps_hsphy_write_mask(hsphy->base, USB2_PHY_USB_PHY_HS_PHY_CTRL2,
+					USB2_SUSPEND_N_SEL | USB2_SUSPEND_N,
+					USB2_SUSPEND_N_SEL | USB2_SUSPEND_N);
+			qcom_snps_hsphy_write_mask(hsphy->base, USB2_PHY_USB_PHY_UTMI_CTRL0,
+					OPMODE_MASK, OPMODE_NONDRIVING);
+			qcom_snps_hsphy_write_mask(hsphy->base, USB2_PHY_USB_PHY_CFG0,
+					UTMI_PHY_DATAPATH_CTRL_OVERRIDE_EN,
+					UTMI_PHY_DATAPATH_CTRL_OVERRIDE_EN);
+		}
+		hsphy->dpdm_enable = true;
+	}
+out:
+	mutex_unlock(&hsphy->dpdm_lock);
+	return ret;
+}
+
+static int qcom_snps_dpdm_disable(struct regulator_dev *rdev)
+{
+	struct qcom_snps_hsphy *hsphy = rdev_get_drvdata(rdev);
+
+	mutex_lock(&hsphy->dpdm_lock);
+	if (hsphy->dpdm_enable) {
+		if (!hsphy->phy_initialized)
+			reset_control_assert(hsphy->phy_reset);
+		clk_bulk_disable_unprepare(hsphy->num_clks, hsphy->clks);
+		regulator_bulk_disable(ARRAY_SIZE(hsphy->vregs), hsphy->vregs);
+		hsphy->dpdm_enable = false;
+	}
+	mutex_unlock(&hsphy->dpdm_lock);
+	return 0;
+}
+
+static int qcom_snps_dpdm_is_enabled(struct regulator_dev *rdev)
+{
+	struct qcom_snps_hsphy *hsphy = rdev_get_drvdata(rdev);
+
+	return hsphy->dpdm_enable;
+}
+
+static const struct regulator_ops qcom_snps_dpdm_ops = {
+	.enable = qcom_snps_dpdm_enable,
+	.disable = qcom_snps_dpdm_disable,
+	.is_enabled = qcom_snps_dpdm_is_enabled,
+};
+
 static int qcom_snps_hsphy_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -618,6 +724,27 @@ static int qcom_snps_hsphy_probe(struct platform_device *pdev)
 	dev_set_drvdata(dev, hsphy);
 	phy_set_drvdata(generic_phy, hsphy);
 	qcom_snps_hsphy_read_override_param_seq(dev);
+
+	mutex_init(&hsphy->dpdm_lock);
+	{
+		struct regulator_config cfg = {};
+		struct regulator_dev *rdev;
+		static struct regulator_init_data dpdm_init = {
+			.constraints.valid_ops_mask = REGULATOR_CHANGE_STATUS,
+		};
+
+		hsphy->dpdm_rdesc.owner = THIS_MODULE;
+		hsphy->dpdm_rdesc.type = REGULATOR_VOLTAGE;
+		hsphy->dpdm_rdesc.ops = &qcom_snps_dpdm_ops;
+		hsphy->dpdm_rdesc.name = "usb_1_hsphy_dpdm";
+		cfg.dev = dev;
+		cfg.driver_data = hsphy;
+		cfg.init_data = &dpdm_init;
+		cfg.of_node = dev->of_node;
+		rdev = devm_regulator_register(dev, &hsphy->dpdm_rdesc, &cfg);
+		if (IS_ERR(rdev))
+			dev_err(dev, "dpdm regulator register failed %ld\n", PTR_ERR(rdev));
+	}
 
 	phy_provider = devm_of_phy_provider_register(dev, of_phy_simple_xlate);
 	if (!IS_ERR(phy_provider))
