@@ -37,6 +37,7 @@
 
 #include "../../pci.h"
 #include "../pci-host-common.h"
+#include "../../../vendor/sdx55/sdx55-pcie.h"
 #include "pcie-designware.h"
 #include "pcie-qcom-common.h"
 
@@ -293,6 +294,7 @@ struct qcom_pcie {
 	struct list_head ports;
 	bool suspended;
 	bool use_pm_opp;
+	struct sdx55_pcie *sdx55;
 };
 
 #define to_qcom_pcie(x)		dev_get_drvdata((x)->dev)
@@ -375,6 +377,18 @@ static int qcom_pcie_start_link(struct dw_pcie *pci)
 		pcie->cfg->ops->ltssm_enable(pcie);
 
 	return 0;
+}
+
+static void qcom_pcie_sdx55_retrain(struct dw_pcie *pci)
+{
+	struct qcom_pcie *pcie = to_qcom_pcie(pci);
+	u32 val;
+
+	val = readl(pcie->parf + PARF_LTSSM);
+	writel(val & ~LTSSM_EN, pcie->parf + PARF_LTSSM);
+	qcom_ep_reset_assert(pcie);
+	qcom_ep_reset_deassert(pcie);
+	qcom_pcie_start_link(pci);
 }
 
 static void qcom_pcie_clear_aspm_l0s(struct dw_pcie *pci)
@@ -1401,7 +1415,7 @@ static void qcom_pcie_host_post_init(struct dw_pcie_rp *pp)
 	struct dw_pcie *pci = to_dw_pcie_from_pp(pp);
 	struct qcom_pcie *pcie = to_qcom_pcie(pci);
 
-	if (pcie->cfg->ops->host_post_init)
+	if (!pcie->sdx55 && pcie->cfg->ops->host_post_init)
 		pcie->cfg->ops->host_post_init(pcie);
 }
 
@@ -1976,12 +1990,24 @@ static int qcom_pcie_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, pcie);
 
+	pcie->sdx55 = sdx55_pcie_prepare(pci, qcom_pcie_sdx55_retrain);
+	if (IS_ERR(pcie->sdx55)) {
+		ret = dev_err_probe(dev, PTR_ERR(pcie->sdx55), "SDX55 PCIe setup failed\n");
+		pcie->sdx55 = NULL;
+		goto err_phy_exit;
+	}
+
+	/* WAKE# and ESOC handle late link training and enumeration. */
+	if (pcie->sdx55)
+		pp->use_linkup_irq = true;
+
 	ret = dw_pcie_host_init(pp);
 	if (ret) {
 		dev_err(dev, "cannot initialize host\n");
 		goto err_phy_exit;
 	}
 
+	sdx55_pcie_host_ready(pcie->sdx55);
 	qcom_pcie_icc_opp_update(pcie);
 
 	if (pcie->mhi)
@@ -2007,7 +2033,7 @@ static int qcom_pcie_suspend_noirq(struct device *dev)
 	int ret = 0;
 
 	pcie = dev_get_drvdata(dev);
-	if (!pcie)
+	if (!pcie || pcie->sdx55)
 		return 0;
 
 	/*
@@ -2067,7 +2093,7 @@ static int qcom_pcie_resume_noirq(struct device *dev)
 	int ret;
 
 	pcie = dev_get_drvdata(dev);
-	if (!pcie)
+	if (!pcie || pcie->sdx55)
 		return 0;
 
 	if (pm_suspend_target_state != PM_SUSPEND_MEM) {

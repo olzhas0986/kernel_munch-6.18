@@ -162,5 +162,6 @@ config MSM_VIDC_V4L2
 	  Expose the legacy Qualcomm Codec2 ABI on video32 and video33.
 	  Kona uses external CVP and boots Venus firmware through PAS.
 
+source "drivers/vendor/sdx55/Kconfig"
 
 endmenu

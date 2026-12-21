@@ -13,6 +13,7 @@ obj-$(CONFIG_MSM_CVP_V4L2)			+= media/cvp/
 obj-$(CONFIG_LEDS_QPNP_FLASH_V2)		+= leds/
 obj-$(CONFIG_IR_SPI_MUNCH)			+= ir/ir-spi-munch.o
 obj-$(CONFIG_CNSS2)				+= wlan/cnss2/
+obj-$(CONFIG_VENDOR_SDX55)			+= sdx55/
 obj-$(CONFIG_FUEL_GAUGE_BQ27Z561_MUNCH)	+= soc/sysfs_links.o
 obj-$(CONFIG_CNSS_UTILS)			+= wlan/cnss_utils/
 obj-$(CONFIG_WCNSS_MEM_PRE_ALLOC)		+= wlan/cnss_prealloc/

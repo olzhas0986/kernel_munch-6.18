@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config VENDOR_SDX55
+	bool "Xiaomi Munch SDX55 modem control"
+	depends on ARCH_QCOM && OF && SPMI && GPIOLIB
+	depends on PCIE_QCOM=y && PCI_MSI
+	help
+	  Provide the downstream ESOC and subsystem power interfaces for the
+	  external SDX55 modem, its dedicated SPMI reset device, and its
+	  PCIe and MHI transport.
