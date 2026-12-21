@@ -234,6 +234,8 @@ static struct gdsc gpu_cx_gdsc = {
 	.gds_hw_ctrl = 0x1540,
 	.pd = {
 		.name = "gpu_cx_gdsc",
+		/* kgsl waits for it to go off, also before sync_state() */
+		.flags = GENPD_FLAG_NO_STAY_ON,
 	},
 	.pwrsts = PWRSTS_OFF_ON,
 	.flags = VOTABLE,

@@ -371,6 +371,38 @@ static bool __qcom_scm_is_call_available(struct device *dev, u32 svc_id,
 	return ret ? false : !!res.result[0];
 }
 
+#if IS_ENABLED(CONFIG_QCOM_KGSL)
+/* KGSL's compatibility layer passes a service/command pair without an owner. */
+bool qcom_scm_legacy_is_call_available(u32 svc, u32 cmd)
+{
+	return qcom_scm_is_available() &&
+		__qcom_scm_is_call_available(__scm->dev, svc, cmd);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_legacy_is_call_available);
+
+int qcom_scm_legacy_call2(u32 fn, u32 arginfo, const u64 *args, size_t count, u64 *out)
+{
+	struct qcom_scm_desc desc = {
+		.owner = ARM_SMCCC_OWNER_SIP,
+		.svc = (fn >> 8) & 0xff,
+		.cmd = fn & 0xff,
+		.arginfo = arginfo,
+	};
+	struct qcom_scm_res res = {};
+	int ret;
+
+	if (!qcom_scm_is_available())
+		return -ENODEV;
+	if (count > ARRAY_SIZE(desc.args) || (arginfo & 0xf) > count)
+		return -EINVAL;
+	memcpy(desc.args, args, count * sizeof(*args));
+	ret = qcom_scm_call(__scm->dev, &desc, &res);
+	memcpy(out, res.result, sizeof(res.result));
+	return ret;
+}
+EXPORT_SYMBOL_GPL(qcom_scm_legacy_call2);
+#endif
+
 static int qcom_scm_set_boot_addr(void *entry, const u8 *cpu_bits)
 {
 	int cpu;

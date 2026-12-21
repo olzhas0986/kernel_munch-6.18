@@ -8,6 +8,9 @@ menu "Xiaomi munch downstream drivers"
 config MUNCH_QSEECOM
 	bool "Munch legacy ION and QSEECOM"
 	depends on ARM64 && QCOM_SCM=y && DMABUF_HEAPS_SYSTEM=y && DMABUF_HEAPS_CMA=y
+if HAS_IOMEM
+source "drivers/vendor/kgsl/Kconfig"
+endif
 
 if DRM
 endif
