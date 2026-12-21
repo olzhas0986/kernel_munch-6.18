@@ -25,6 +25,12 @@ endif
 
 
 
+config MSM_RUN_QUEUE_STATS
+	bool "rq-stats/def_timer_ms in sysfs (msm-4.19 ABI)"
+	help
+	  The deferrable timer that the vendor msm_irqbalance daemon sleeps on.
+	  Without it the daemon exits and init restarts it forever.
+
 
 config QCOM_ABL_DT_FIXUP
 	bool "Restore the root node of a DT patched by Qualcomm ABL"
