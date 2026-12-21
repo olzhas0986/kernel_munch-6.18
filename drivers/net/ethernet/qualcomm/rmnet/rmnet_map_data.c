@@ -378,6 +378,9 @@ struct sk_buff *rmnet_map_deaggregate(struct sk_buff *skb,
 	if (next_hdr) {
 		nexthdr_type = u8_get_bits(next_hdr->header_info,
 					   MAPV5_HDRINFO_HDR_TYPE_FMASK);
+		/* A coalesced frame always fills the rest of the buffer */
+		if (nexthdr_type == RMNET_MAP_HEADER_TYPE_COALESCING)
+			return skb;
 		if (nexthdr_type != RMNET_MAP_HEADER_TYPE_CSUM_OFFLOAD)
 			return NULL;
 	}
@@ -708,4 +711,167 @@ void rmnet_map_tx_aggregate_exit(struct rmnet_port *port)
 		port->agg_state = 0;
 	}
 	spin_unlock_bh(&port->agg_lock);
+}
+
+static struct sk_buff *
+rmnet_map_coal_build_skb(struct sk_buff *skb, unsigned int ip_len,
+			 unsigned int trans_len, unsigned int data_off,
+			 unsigned int data_len, u8 proto, u8 pkt_id, bool last)
+{
+	unsigned int hdr_len = ip_len + trans_len;
+	unsigned int len = trans_len + data_len;
+	struct sk_buff *skbn;
+	__sum16 *check;
+	__sum16 pseudo;
+	void *trans;
+
+	skbn = alloc_skb(hdr_len + data_len + RMNET_MAP_DEAGGR_SPACING, GFP_ATOMIC);
+	if (!skbn)
+		return NULL;
+
+	skb_reserve(skbn, RMNET_MAP_DEAGGR_HEADROOM);
+	skb_put_data(skbn, skb->data, hdr_len);
+	skb_put_data(skbn, skb->data + hdr_len + data_off, data_len);
+	skbn->dev = skb->dev;
+	trans = skbn->data + ip_len;
+
+	if (skbn->data[0] >> 4 == 4) {
+		struct iphdr *iph = (struct iphdr *)skbn->data;
+
+		iph->id = htons(ntohs(iph->id) + pkt_id);
+		iph->tot_len = htons(skbn->len);
+		iph->check = 0;
+		iph->check = ip_fast_csum(iph, iph->ihl);
+		pseudo = ~csum_tcpudp_magic(iph->saddr, iph->daddr, len, proto, 0);
+	} else {
+		struct ipv6hdr *ip6h = (struct ipv6hdr *)skbn->data;
+
+		ip6h->payload_len = htons(skbn->len - sizeof(*ip6h));
+		pseudo = ~csum_ipv6_magic(&ip6h->saddr, &ip6h->daddr, len, proto, 0);
+	}
+
+	if (proto == IPPROTO_TCP) {
+		struct tcphdr *th = trans;
+
+		th->seq = htonl(ntohl(th->seq) + data_off);
+		if (!last) {
+			th->fin = 0;
+			th->psh = 0;
+		}
+		check = &th->check;
+	} else {
+		struct udphdr *uh = trans;
+
+		uh->len = htons(len);
+		check = &uh->check;
+		if (skbn->data[0] >> 4 == 4 && !uh->check) {
+			skbn->ip_summed = CHECKSUM_UNNECESSARY;
+			return skbn;
+		}
+	}
+
+	/* Hardware verified the original checksum, which is lost in the merge */
+	*check = pseudo;
+	skbn->ip_summed = CHECKSUM_PARTIAL;
+	skbn->csum_start = (unsigned char *)trans - skbn->head;
+	skbn->csum_offset = (unsigned char *)check - (unsigned char *)trans;
+	return skbn;
+}
+
+/* Split a hardware coalesced frame, starting at its MAP header, back into the
+ * original packets and queue them on @list. Consumes @skb.
+ */
+void rmnet_map_segment_coal_skb(struct sk_buff *skb, struct sk_buff_head *list)
+{
+	struct rmnet_priv *priv = netdev_priv(skb->dev);
+	unsigned int ip_len, trans_len, pkt_len, data_off = 0;
+	struct rmnet_map_v5_coal_header coal;
+	unsigned int i, j, nlos, total = 0, id = 0;
+	struct sk_buff *skbn;
+	u8 proto;
+
+	if (skb_linearize(skb) ||
+	    skb->len < sizeof(struct rmnet_map_header) + sizeof(coal) + sizeof(struct iphdr))
+		goto drop;
+
+	memcpy(&coal, skb->data + sizeof(struct rmnet_map_header), sizeof(coal));
+	skb_pull(skb, sizeof(struct rmnet_map_header) + sizeof(coal));
+
+	nlos = u8_get_bits(coal.csum_info, MAPV5_COAL_NUM_NLOS_FMASK);
+	if (!nlos || nlos > RMNET_MAP_V5_MAX_NLOS)
+		goto drop;
+	for (i = 0; i < nlos; i++)
+		total += coal.nl_pairs[i].num_packets;
+	if (!total || total > RMNET_MAP_V5_MAX_PACKETS)
+		goto drop;
+
+	/* A single packet is intact, including its checksum */
+	if (total == 1) {
+		if (coal.csum_info & MAPV5_CSUMINFO_VALID_FLAG) {
+			priv->stats.csum_ok++;
+			skb->ip_summed = CHECKSUM_UNNECESSARY;
+		} else {
+			priv->stats.csum_valid_unset++;
+		}
+		__skb_queue_tail(list, skb);
+		return;
+	}
+
+	if (skb->data[0] >> 4 == 4) {
+		struct iphdr *iph = (struct iphdr *)skb->data;
+
+		ip_len = iph->ihl * 4;
+		proto = iph->protocol;
+		if (ip_len < sizeof(*iph))
+			goto drop;
+	} else if (skb->data[0] >> 4 == 6 && skb->len >= sizeof(struct ipv6hdr)) {
+		__be16 frag_off;
+		int off;
+
+		proto = ((struct ipv6hdr *)skb->data)->nexthdr;
+		off = ipv6_skip_exthdr(skb, sizeof(struct ipv6hdr), &proto, &frag_off);
+		if (off < 0 || frag_off)
+			goto drop;
+		ip_len = off;
+	} else {
+		goto drop;
+	}
+
+	if (proto == IPPROTO_TCP && skb->len >= ip_len + sizeof(struct tcphdr)) {
+		trans_len = ((struct tcphdr *)(skb->data + ip_len))->doff * 4;
+		if (trans_len < sizeof(struct tcphdr))
+			goto drop;
+	} else if (proto == IPPROTO_UDP && skb->len >= ip_len + sizeof(struct udphdr)) {
+		trans_len = sizeof(struct udphdr);
+	} else {
+		goto drop;
+	}
+
+	for (i = 0; i < nlos; i++) {
+		pkt_len = ntohs(coal.nl_pairs[i].pkt_len);
+		if (pkt_len < ip_len + trans_len)
+			goto drop;
+		pkt_len -= ip_len + trans_len;
+
+		for (j = 0; j < coal.nl_pairs[i].num_packets; j++, id++, data_off += pkt_len) {
+			if (ip_len + trans_len + data_off + pkt_len > skb->len)
+				goto drop;
+			/* One error bit per packet, eight per run */
+			if (j < 8 && coal.nl_pairs[i].csum_error_bitmap & BIT(j)) {
+				priv->stats.csum_validation_failed++;
+				continue;
+			}
+			skbn = rmnet_map_coal_build_skb(skb, ip_len, trans_len, data_off,
+							pkt_len, proto, id, id == total - 1);
+			if (!skbn)
+				goto drop;
+			priv->stats.csum_ok++;
+			__skb_queue_tail(list, skbn);
+		}
+	}
+	consume_skb(skb);
+	return;
+
+drop:
+	kfree_skb(skb);
 }

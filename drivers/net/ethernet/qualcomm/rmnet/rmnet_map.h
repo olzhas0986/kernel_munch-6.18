@@ -52,6 +52,7 @@ void rmnet_map_checksum_uplink_packet(struct sk_buff *skb,
 				      struct rmnet_port *port,
 				      struct net_device *orig_dev,
 				      int csum_type);
+void rmnet_map_segment_coal_skb(struct sk_buff *skb, struct sk_buff_head *list);
 int rmnet_map_process_next_hdr_packet(struct sk_buff *skb, u16 len);
 unsigned int rmnet_map_tx_aggregate(struct sk_buff *skb, struct rmnet_port *port,
 				    struct net_device *orig_dev);

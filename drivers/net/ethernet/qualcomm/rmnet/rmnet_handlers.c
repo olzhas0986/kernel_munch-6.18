@@ -84,6 +84,21 @@ __rmnet_map_ingress_handler(struct sk_buff *skb,
 
 	if ((port->data_format & RMNET_FLAGS_INGRESS_MAP_CKSUMV5) &&
 	    (map_header->flags & MAP_NEXT_HEADER_FLAG)) {
+		struct rmnet_map_v5_csum_header *next_hdr = (void *)(map_header + 1);
+
+		if (u8_get_bits(next_hdr->header_info, MAPV5_HDRINFO_HDR_TYPE_FMASK) ==
+		    RMNET_MAP_HEADER_TYPE_COALESCING) {
+			struct sk_buff_head list;
+
+			__skb_queue_head_init(&list);
+			rmnet_map_segment_coal_skb(skb, &list);
+			while ((skb = __skb_dequeue(&list))) {
+				rmnet_set_skb_proto(skb);
+				rmnet_deliver_skb(skb);
+			}
+			return;
+		}
+
 		if (rmnet_map_process_next_hdr_packet(skb, len))
 			goto free_skb;
 		skb_pull(skb, sizeof(*map_header));
@@ -121,8 +136,12 @@ rmnet_map_ingress_handler(struct sk_buff *skb,
 	}
 
 	if (port->data_format & RMNET_FLAGS_INGRESS_DEAGGREGATION) {
-		while ((skbn = rmnet_map_deaggregate(skb, port)) != NULL)
+		while ((skbn = rmnet_map_deaggregate(skb, port)) != NULL) {
 			__rmnet_map_ingress_handler(skbn, port);
+			/* Coalesced frames are handed over without a copy */
+			if (skbn == skb)
+				return;
+		}
 
 		consume_skb(skb);
 	} else {

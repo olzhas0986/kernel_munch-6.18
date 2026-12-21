@@ -70,5 +70,26 @@ struct rmnet_map_v5_csum_header {
 #define MAPV5_HDRINFO_HDR_TYPE_FMASK	GENMASK(7, 1)
 #define MAPV5_CSUMINFO_VALID_FLAG	BIT(7)
 
+#define RMNET_MAP_HEADER_TYPE_COALESCING 1
 #define RMNET_MAP_HEADER_TYPE_CSUM_OFFLOAD 2
+
+#define RMNET_MAP_V5_MAX_NLOS		6
+#define RMNET_MAP_V5_MAX_PACKETS	48
+
+/* A run of coalesced packets of equal length */
+struct rmnet_map_v5_nl_pair {
+	__be16 pkt_len;			/* includes IP and transport headers */
+	u8 csum_error_bitmap;
+	u8 num_packets;
+} __aligned(1);
+
+struct rmnet_map_v5_coal_header {
+	u8 header_info;
+	u8 csum_info;			/* MAPV5_COAL_NUM_NLOS, VALID flag */
+	u8 close_info;
+	u8 channel_info;
+	struct rmnet_map_v5_nl_pair nl_pairs[RMNET_MAP_V5_MAX_NLOS];
+} __aligned(1);
+
+#define MAPV5_COAL_NUM_NLOS_FMASK	GENMASK(6, 4)
 #endif /* !(_LINUX_IF_RMNET_H_) */
