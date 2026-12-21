@@ -26,6 +26,14 @@ endif
 
 
 
+config ASHMEM_C
+	bool "Legacy C implementation of ashmem (no Rust toolchain)"
+	depends on SHMEM && !ASHMEM
+	help
+	  Restored C ashmem driver (removed upstream in ACK by
+	  "ANDROID: Remove C ashmem and memfd-ashmem-shim drivers") for builds
+	  without a Rust toolchain, where the Rust ASHMEM driver cannot be built.
+	  Provides /dev/ashmem with the same ioctl ABI.
 
 
 
