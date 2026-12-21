@@ -35,4 +35,11 @@ config QRTR_MHI
 	  Say Y here to support MHI based ipcrouter channels. MHI is the
 	  transport used for communicating to external modems.
 
+config QRTR_SDX55
+	tristate "QRTR over vendor SDX55 MHI"
+	depends on VENDOR_SDX55
+	default QRTR
+	help
+	  Connect the IPCR channel on the vendor SDX55 MHI bus to QRTR.
+
 endif # QRTR
