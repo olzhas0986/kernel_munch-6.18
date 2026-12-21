@@ -77,7 +77,15 @@ static const struct fs_parameter_spec binderfs_fs_parameters[] = {
 static struct binder_features binder_features = {
 	.oneway_spam_detection = true,
 	.extended_error = true,
-	.freeze_notification = true,
+	/*
+	 * munch: do not advertise freeze notifications. The crDroid A16
+	 * system_server leaks a JNI weak global per frozen-state callback
+	 * (BinderProxy$$ExternalSyntheticLambda0) and aborts after ~1h
+	 * ("weak global reference table overflow"); msm-4.19 never offered
+	 * the feature, so userspace falls back to the stock behaviour. The
+	 * BC_*_FREEZE_NOTIFICATION commands themselves stay supported.
+	 */
+	.freeze_notification = false,
 	.transaction_report = true,
 };
 
