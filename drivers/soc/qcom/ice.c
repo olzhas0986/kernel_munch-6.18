@@ -99,7 +99,12 @@ struct qcom_ice {
 	struct clk *iface_clk;
 	bool use_hwkm;
 	bool hwkm_init_complete;
+	/* kona-style keys: TZ unwraps wrappedkey_v0 blobs (CE_TYPE SCM calls) */
+	bool use_tz_wrapped;
 };
+
+#define QCOM_ICE_TZ_CIPHER_XTS_256	3
+#define QCOM_ICE_TZ_UFS_CE		10
 
 static DEFINE_XARRAY(ice_handles);
 static DEFINE_MUTEX(ice_mutex);
@@ -323,6 +328,17 @@ static int qcom_ice_program_wrapped_key(struct qcom_ice *ice, unsigned int slot,
 	};
 	int err;
 
+	if (ice->use_tz_wrapped) {
+		err = qcom_scm_ice_set_key_ce_type(slot, bkey->bytes, bkey->size,
+						   QCOM_ICE_TZ_CIPHER_XTS_256,
+						   bkey->crypto_cfg.data_unit_size / 512,
+						   QCOM_ICE_TZ_UFS_CE);
+		if (err)
+			dev_err_ratelimited(dev, "TZ wrapped key program failed; err=%d, slot=%u\n",
+					    err, slot);
+		return err;
+	}
+
 	if (!ice->use_hwkm) {
 		dev_err_ratelimited(dev, "Got wrapped key when not using HWKM\n");
 		return -EINVAL;
@@ -388,9 +404,16 @@ int qcom_ice_program_key(struct qcom_ice *ice, unsigned int slot,
 	for (i = 0; i < ARRAY_SIZE(key.words); i++)
 		__cpu_to_be32s(&key.words[i]);
 
-	err = qcom_scm_ice_set_key(slot, key.bytes, AES_256_XTS_KEY_SIZE,
-				   QCOM_SCM_ICE_CIPHER_AES_256_XTS,
-				   blk_key->crypto_cfg.data_unit_size / 512);
+	if (ice->use_tz_wrapped)
+		err = qcom_scm_ice_set_key_ce_type(slot, key.bytes,
+						   AES_256_XTS_KEY_SIZE,
+						   QCOM_ICE_TZ_CIPHER_XTS_256,
+						   blk_key->crypto_cfg.data_unit_size / 512,
+						   QCOM_ICE_TZ_UFS_CE);
+	else
+		err = qcom_scm_ice_set_key(slot, key.bytes, AES_256_XTS_KEY_SIZE,
+					   QCOM_SCM_ICE_CIPHER_AES_256_XTS,
+					   blk_key->crypto_cfg.data_unit_size / 512);
 
 	memzero_explicit(&key, sizeof(key));
 
@@ -400,6 +423,8 @@ EXPORT_SYMBOL_GPL(qcom_ice_program_key);
 
 int qcom_ice_evict_key(struct qcom_ice *ice, int slot)
 {
+	if (ice->use_tz_wrapped)
+		return qcom_scm_ice_invalidate_key_ce_type(slot, QCOM_ICE_TZ_UFS_CE);
 	if (ice->hwkm_init_complete)
 		slot = translate_hwkm_slot(ice, slot);
 	return qcom_scm_ice_invalidate_key(slot);
@@ -416,6 +441,8 @@ EXPORT_SYMBOL_GPL(qcom_ice_evict_key);
  */
 enum blk_crypto_key_type qcom_ice_get_supported_key_type(struct qcom_ice *ice)
 {
+	if (ice->use_tz_wrapped)
+		return BLK_CRYPTO_KEY_TYPE_HW_WRAPPED | BLK_CRYPTO_KEY_TYPE_RAW;
 	if (ice->use_hwkm)
 		return BLK_CRYPTO_KEY_TYPE_HW_WRAPPED;
 	return BLK_CRYPTO_KEY_TYPE_RAW;
@@ -460,6 +487,8 @@ EXPORT_SYMBOL_GPL(qcom_ice_derive_sw_secret);
 int qcom_ice_generate_key(struct qcom_ice *ice,
 			  u8 lt_key[BLK_CRYPTO_MAX_HW_WRAPPED_KEY_SIZE])
 {
+	if (ice->use_tz_wrapped)
+		return -EOPNOTSUPP;
 	int err;
 
 	err = qcom_scm_generate_ice_key(lt_key, QCOM_ICE_HWKM_WRAPPED_KEY_SIZE);
@@ -486,6 +515,8 @@ int qcom_ice_prepare_key(struct qcom_ice *ice,
 			 const u8 *lt_key, size_t lt_key_size,
 			 u8 eph_key[BLK_CRYPTO_MAX_HW_WRAPPED_KEY_SIZE])
 {
+	if (ice->use_tz_wrapped)
+		return -EOPNOTSUPP;
 	int err;
 
 	err = qcom_scm_prepare_ice_key(lt_key, lt_key_size,
@@ -514,6 +545,8 @@ int qcom_ice_import_key(struct qcom_ice *ice,
 			const u8 *raw_key, size_t raw_key_size,
 			u8 lt_key[BLK_CRYPTO_MAX_HW_WRAPPED_KEY_SIZE])
 {
+	if (ice->use_tz_wrapped)
+		return -EOPNOTSUPP;
 	int err;
 
 	err = qcom_scm_import_ice_key(raw_key, raw_key_size,
@@ -533,7 +566,9 @@ static struct qcom_ice *qcom_ice_create(struct device *dev,
 	if (!qcom_scm_is_available())
 		return ERR_PTR(-EPROBE_DEFER);
 
-	if (!qcom_scm_ice_available()) {
+	if (!qcom_scm_ice_available() &&
+	    !(of_property_read_bool(dev->of_node, "qcom,ice-tz-wrapped-keys") &&
+	      qcom_scm_ice_ce_type_available())) {
 		dev_warn(dev, "ICE SCM interface not found\n");
 		return NULL;
 	}
@@ -568,6 +603,12 @@ static struct qcom_ice *qcom_ice_create(struct device *dev,
 
 	if (!qcom_ice_check_supported(engine))
 		return ERR_PTR(-EOPNOTSUPP);
+
+	if (of_property_read_bool(dev->of_node, "qcom,ice-tz-wrapped-keys") &&
+	    !engine->use_hwkm && qcom_scm_ice_ce_type_available()) {
+		dev_info(dev, "Using TZ-wrapped keys (CE type SCM interface)\n");
+		engine->use_tz_wrapped = true;
+	}
 
 	dev_dbg(dev, "Registered Qualcomm Inline Crypto Engine\n");
 

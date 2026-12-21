@@ -221,11 +221,29 @@ static int ufs_qcom_ice_init(struct ufs_qcom_host *host)
 	return 0;
 }
 
-static inline int ufs_qcom_ice_resume(struct ufs_qcom_host *host)
+static inline int ufs_qcom_ice_resume(struct ufs_qcom_host *host,
+				      enum ufs_pm_op pm_op)
 {
-	if (host->hba->caps & UFSHCD_CAP_CRYPTO)
-		return qcom_ice_resume(host->ice);
+	int err;
 
+	if (!(host->hba->caps & UFSHCD_CAP_CRYPTO))
+		return 0;
+
+	err = qcom_ice_resume(host->ice);
+	if (err || pm_op != UFS_SYSTEM_PM)
+		return err;
+
+	/*
+	 * The keys of the slots are programmed through TrustZone. After a system suspend the
+	 * first write could fail with "invalid crypto config" (OCS 9, UFS saved_err
+	 * 0x40000) and the reads that followed returned garbage, so blk-crypto's idea of
+	 * the programmed slots is not to be trusted. The downstream driver also forced
+	 * every key to be configured again after the engine was reset. The host is held
+	 * by the resume itself.
+	 */
+	host->ice_restoring = current;
+	blk_crypto_reprogram_all_keys(&host->hba->crypto_profile);
+	host->ice_restoring = NULL;
 	return 0;
 }
 
@@ -243,11 +261,14 @@ static int ufs_qcom_ice_keyslot_program(struct blk_crypto_profile *profile,
 {
 	struct ufs_hba *hba = ufs_hba_from_crypto_profile(profile);
 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
+	bool hold = host->ice_restoring != current;
 	int err;
 
-	ufshcd_hold(hba);
+	if (hold)
+		ufshcd_hold(hba);
 	err = qcom_ice_program_key(host->ice, slot, key);
-	ufshcd_release(hba);
+	if (hold)
+		ufshcd_release(hba);
 	return err;
 }
 
@@ -325,7 +346,8 @@ static int ufs_qcom_ice_init(struct ufs_qcom_host *host)
 	return 0;
 }
 
-static inline int ufs_qcom_ice_resume(struct ufs_qcom_host *host)
+static inline int ufs_qcom_ice_resume(struct ufs_qcom_host *host,
+				      enum ufs_pm_op pm_op)
 {
 	return 0;
 }
@@ -786,7 +808,7 @@ static int ufs_qcom_resume(struct ufs_hba *hba, enum ufs_pm_op pm_op)
 		ufshcd_readl(hba, UFS_MEM_ICE_CFG);
 	}
 
-	return ufs_qcom_ice_resume(host);
+	return ufs_qcom_ice_resume(host, pm_op);
 }
 
 static void ufs_qcom_dev_ref_clk_ctrl(struct ufs_qcom_host *host, bool enable)

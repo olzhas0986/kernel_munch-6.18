@@ -103,6 +103,10 @@ int qcom_scm_ocmem_unlock(enum qcom_scm_ocmem_client id, u32 offset, u32 size);
 
 bool qcom_scm_ice_available(void);
 int qcom_scm_ice_invalidate_key(u32 index);
+bool qcom_scm_ice_ce_type_available(void);
+int qcom_scm_ice_set_key_ce_type(u32 index, const u8 *key, u32 key_size,
+				 u32 cipher, u32 data_unit_mask, u32 ce);
+int qcom_scm_ice_invalidate_key_ce_type(u32 index, u32 ce);
 int qcom_scm_ice_set_key(u32 index, const u8 *key, u32 key_size,
 			 enum qcom_scm_ice_cipher cipher, u32 data_unit_size);
 bool qcom_scm_has_wrapped_key_support(void);

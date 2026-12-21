@@ -1282,6 +1282,71 @@ int qcom_scm_ice_set_key(u32 index, const u8 *key, u32 key_size,
 }
 EXPORT_SYMBOL_GPL(qcom_scm_ice_set_key);
 
+/*
+ * munch/kona: legacy TZ "CE type" ICE key interface used by the 4.19 vendor
+ * stack (crypto-qti-tz). Takes raw or TZ-wrapped (wrappedkey_v0) keys.
+ */
+#define QCOM_SCM_ES_CONFIG_SET_ICE_KEY_CE_TYPE	0x05
+#define QCOM_SCM_ES_INVALIDATE_ICE_KEY_CE_TYPE	0x06
+
+bool qcom_scm_ice_ce_type_available(void)
+{
+	return __qcom_scm_is_call_available(__scm->dev, QCOM_SCM_SVC_ES,
+					    QCOM_SCM_ES_CONFIG_SET_ICE_KEY_CE_TYPE) &&
+	       __qcom_scm_is_call_available(__scm->dev, QCOM_SCM_SVC_ES,
+					    QCOM_SCM_ES_INVALIDATE_ICE_KEY_CE_TYPE);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_ice_ce_type_available);
+
+int qcom_scm_ice_set_key_ce_type(u32 index, const u8 *key, u32 key_size,
+				 u32 cipher, u32 data_unit_mask, u32 ce)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_ES,
+		.cmd = QCOM_SCM_ES_CONFIG_SET_ICE_KEY_CE_TYPE,
+		.arginfo = QCOM_SCM_ARGS(6, QCOM_SCM_VAL, QCOM_SCM_RW,
+					 QCOM_SCM_VAL, QCOM_SCM_VAL,
+					 QCOM_SCM_VAL, QCOM_SCM_VAL),
+		.args[0] = index,
+		.args[2] = key_size,
+		.args[3] = cipher,
+		.args[4] = data_unit_mask,
+		.args[5] = ce,
+		.owner = ARM_SMCCC_OWNER_SIP,
+	};
+	int ret;
+
+	void *keybuf __free(qcom_tzmem) = qcom_tzmem_alloc(__scm->mempool,
+							   key_size,
+							   GFP_KERNEL);
+	if (!keybuf)
+		return -ENOMEM;
+	memcpy(keybuf, key, key_size);
+	desc.args[1] = qcom_tzmem_to_phys(keybuf);
+
+	ret = qcom_scm_call(__scm->dev, &desc, NULL);
+
+	memzero_explicit(keybuf, key_size);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(qcom_scm_ice_set_key_ce_type);
+
+int qcom_scm_ice_invalidate_key_ce_type(u32 index, u32 ce)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_ES,
+		.cmd = QCOM_SCM_ES_INVALIDATE_ICE_KEY_CE_TYPE,
+		.arginfo = QCOM_SCM_ARGS(2, QCOM_SCM_VAL, QCOM_SCM_VAL),
+		.args[0] = index,
+		.args[1] = ce,
+		.owner = ARM_SMCCC_OWNER_SIP,
+	};
+
+	return qcom_scm_call(__scm->dev, &desc, NULL);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_ice_invalidate_key_ce_type);
+
 bool qcom_scm_has_wrapped_key_support(void)
 {
 	return __qcom_scm_is_call_available(__scm->dev, QCOM_SCM_SVC_ES,

@@ -328,6 +328,8 @@ struct ufs_qcom_host {
 
 #ifdef CONFIG_SCSI_UFS_CRYPTO
 	struct qcom_ice *ice;
+	/* the task that reprograms the keyslots in the resume path, it holds the host itself */
+	struct task_struct *ice_restoring;
 #endif
 	u32 caps;
 	void __iomem *dev_ref_clk_ctrl_mmio;
