@@ -71,6 +71,17 @@ config MUNCH_AUDIO
 	  Legacy QDSP6v2 audio stack used by the stock vendor audio HAL.
 
 
+if WLAN
+config WCNSS_MEM_PRE_ALLOC
+	tristate "WCNSS pre-alloc memory support"
+	help
+	  Pre-allocate memory for the WLAN driver module (downstream cnss_prealloc).
+
+source "drivers/vendor/wlan/cnss2/Kconfig"
+source "drivers/vendor/wlan/cnss_utils/Kconfig"
+source "drivers/vendor/wlan/cnss_genl/Kconfig"
+
+endif
 
 
 
