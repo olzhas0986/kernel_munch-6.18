@@ -18,6 +18,7 @@ endif
 
 if INPUT_MISC
 
+source "drivers/vendor/input/awinic-haptic/Kconfig"
 
 endif
 
