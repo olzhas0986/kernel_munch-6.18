@@ -1,0 +1,3 @@
+header-y += wcd9xxx/
+
+UBSAN_SANITIZE := n

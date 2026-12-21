@@ -1,0 +1,25 @@
+# munch: 4.19 techpack audio (Xiaomi kona) built into ACK 6.18
+include $(srctree)/drivers/vendor/techpack/audio/config/munchauto.conf
+export $(shell sed 's/=.*//;s/^export //' $(srctree)/drivers/vendor/techpack/audio/config/munchauto.conf)
+export CONFIG_ARCH_KONA=y
+
+subdir-ccflags-y += -D__NO_FORTIFY
+subdir-ccflags-y += -I$(srctree)/drivers/vendor/techpack/audio/include/uapi \
+		    -I$(srctree)/drivers/vendor/techpack/audio/include/elliptic \
+		    -I$(srctree)/drivers/vendor/techpack/audio/include/mius \
+		    -I$(srctree)/drivers/vendor/techpack/audio/include \
+		    -I$(srctree)/drivers/vendor/techpack/audio/include/compat \
+		    -include $(srctree)/drivers/vendor/techpack/audio/config/munchautoconf.h \
+		    -include $(srctree)/drivers/vendor/techpack/audio/compat618.h \
+		    -Wno-error -ferror-limit=0 \
+		    -Werror=cast-function-type-strict -Werror=incompatible-function-pointer-types \
+		    -Werror=implicit-function-declaration -Werror=int-conversion \
+		    -Werror=incompatible-pointer-types -Werror=return-type
+subdir-ccflags-y += -Wno-unused-variable -Wno-unused-function -Wno-missing-prototypes -Wno-missing-declarations
+UBSAN_SANITIZE := n
+
+obj-y += compat/
+obj-y += soc/
+obj-y += dsp/
+obj-y += ipc/
+obj-y += asoc/

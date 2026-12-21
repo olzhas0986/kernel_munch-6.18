@@ -1,0 +1,6 @@
+obj-y += subsys_compat.o
+obj-y += alsa_compat.o
+obj-y += component_compat.o
+obj-y += us_prox.o
+
+UBSAN_SANITIZE := n

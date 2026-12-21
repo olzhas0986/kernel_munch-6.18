@@ -53,6 +53,14 @@ source "drivers/vendor/input/focaltech_3658u/Kconfig"
 endif
 
 
+config MUNCH_AUDIO
+	bool "Xiaomi munch: downstream 4.19 techpack audio (APR/q6/bolero/kona)"
+	depends on ARCH_QCOM && SND_SOC && RPMSG && QCOM_Q6V5_PAS
+	select SND_SOC_COMPRESS
+	select SND_HWDEP
+	select REGMAP_MMIO
+	help
+	  Legacy QDSP6v2 audio stack used by the stock vendor audio HAL.
 
 
 
