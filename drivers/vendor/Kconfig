@@ -105,6 +105,12 @@ config MSM_RUN_QUEUE_STATS
 	  The deferrable timer that the vendor msm_irqbalance daemon sleeps on.
 	  Without it the daemon exits and init restarts it forever.
 
+config MSM_BT_POWER
+	bool "MSM Bluetooth Power Control (4.19 /dev/btpower for vendor BT HAL)"
+	depends on ARCH_QCOM && RFKILL
+	help
+	  Downstream bluetooth-power driver: rfkill + /dev/btpower ioctls used
+	  by the Qualcomm Bluetooth HAL to power the QCA6390 BT core.
 
 config QCOM_ABL_DT_FIXUP
 	bool "Restore the root node of a DT patched by Qualcomm ABL"
