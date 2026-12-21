@@ -76,6 +76,13 @@ if POWER_SUPPLY
 source "drivers/vendor/power/qcom/Kconfig"
 endif
 
+config LEDS_QPNP_FLASH_V2
+	bool "PM8150L flash and torch LEDs (msm-4.19 ABI for the camera)"
+	depends on LEDS_CLASS && LEDS_TRIGGERS && QPNP_SMB5_MUNCH
+	help
+	  The downstream flash LED driver. The camera stack drives it through
+	  LED triggers, user space through /sys/class/leds/led:*.
+
 config MSM_RUN_QUEUE_STATS
 	bool "rq-stats/def_timer_ms in sysfs (msm-4.19 ABI)"
 	help
