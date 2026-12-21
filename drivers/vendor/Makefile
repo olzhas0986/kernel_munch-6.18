@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Downstream msm-4.19 drivers ported for Xiaomi munch (POCO F4)
+obj-$(CONFIG_MSM_ADSPRPC)			+= adsprpc/
 obj-$(CONFIG_MUNCH_QSEECOM)			+= qseecom/
 obj-$(CONFIG_QCOM_KGSL)				+= kgsl/
 obj-$(CONFIG_QCOM_SDE_DISPLAY)			+= qcom-sde/

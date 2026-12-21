@@ -1,0 +1,6 @@
+ccflags-y += -I$(src)/compat -I$(src) -I$(srctree)/drivers/vendor/techpack/audio/include/compat
+ccflags-y += -include $(src)/adsprpc618.h
+ccflags-y += -Wno-error -Wno-unused-variable -Wno-unused-function -Wno-missing-prototypes -Wno-missing-declarations
+UBSAN_SANITIZE := n
+CFLAGS_adsprpc.o += -I$(src)
+obj-y += adsprpc.o adsprpc_compat.o

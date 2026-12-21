@@ -3,6 +3,11 @@
 
 menu "Xiaomi munch downstream drivers"
 
+config MSM_ADSPRPC
+	bool "QTI downstream FastRPC (adsprpc) for 4.19 vendor ABI"
+	depends on RPMSG && QCOM_SCM && DMABUF_HEAPS
+	help
+	  Downstream /dev/adsprpc-smd driver ported from msm-4.19.
 
 
 config MUNCH_QSEECOM
