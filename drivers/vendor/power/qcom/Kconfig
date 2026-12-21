@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-2.0-only
+menu "msm-4.19 munch charging"
+
+config QPNP_SMB5_MUNCH
+	bool "PM8150B SMB5 charger (msm-4.19 munch)"
+	depends on MFD_SPMI_PMIC && IIO
+	help
+	  The downstream SMB5 charger with the msm-4.19 power_supply ABI.
+
+config FUEL_GAUGE_BQ27Z561_MUNCH
+	bool "BQ27Z561 fuel gauge (msm-4.19 munch)"
+	depends on I2C
+	help
+	  The downstream BQ27Z561 gauge driver of munch.
+
+config QPNP_USB_PDPHY
+	bool "PM8150B USB PD PHY (msm-4.19)"
+	depends on QPNP_SMB5_MUNCH
+
+config USB_PD_POLICY_MUNCH
+	bool "USB PD policy engine (msm-4.19 munch)"
+	depends on QPNP_USB_PDPHY && TYPEC && EXTCON
+
+config BQ2597X_CHARGE_PUMP_STANDALONE_MUNCH
+	bool "BQ2597x/LN8000 charge pumps (msm-4.19 munch)"
+	depends on I2C && USB_PD_POLICY_MUNCH
+
+endmenu

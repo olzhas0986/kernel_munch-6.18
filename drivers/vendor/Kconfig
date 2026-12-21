@@ -27,6 +27,9 @@ endif
 
 
 
+if POWER_SUPPLY
+source "drivers/vendor/power/qcom/Kconfig"
+endif
 
 config MSM_RUN_QUEUE_STATS
 	bool "rq-stats/def_timer_ms in sysfs (msm-4.19 ABI)"
