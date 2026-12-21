@@ -358,7 +358,17 @@ static void system_heap_dma_buf_release(struct dma_buf *dmabuf)
 	kfree(buffer);
 }
 
+/* Legacy ION importers use bit 0 to decide whether to sync CPU caches. */
+static int system_heap_get_flags(struct dma_buf *dmabuf, unsigned long *flags)
+{
+	const struct system_heap_buffer *buffer = dmabuf->priv;
+
+	*flags = buffer->uncached ? 0 : BIT(0);
+	return 0;
+}
+
 static const struct dma_buf_ops system_heap_buf_ops = {
+	.get_flags = system_heap_get_flags,
 	.attach = system_heap_attach,
 	.detach = system_heap_detach,
 	.map_dma_buf = system_heap_map_dma_buf,
