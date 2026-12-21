@@ -981,6 +981,7 @@ static void thermal_release(struct device *dev)
 }
 
 static struct class *thermal_class;
+int thermal_message_init(const struct class *class);
 
 static inline
 void print_bind_err_msg(struct thermal_zone_device *tz,
@@ -1951,6 +1952,9 @@ static int __init thermal_init(void)
 		thermal_class = NULL;
 		goto unregister_governors;
 	}
+
+	if (thermal_message_init(thermal_class))
+		pr_warn("Thermal: thermal_message node failed\n");
 
 	result = register_pm_notifier(&thermal_pm_nb);
 	if (result)

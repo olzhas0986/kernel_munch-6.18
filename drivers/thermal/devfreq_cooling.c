@@ -61,6 +61,8 @@ struct devfreq_cooling_device {
 	struct em_perf_domain *em_pd;
 };
 
+static atomic_t devfreq_cdev_id = ATOMIC_INIT(0);
+
 static int devfreq_cooling_get_max_state(struct thermal_cooling_device *cdev,
 					 unsigned long *state)
 {
@@ -450,7 +452,8 @@ of_devfreq_cooling_register_power(struct device_node *np, struct devfreq *df,
 		goto free_table;
 
 	err = -ENOMEM;
-	name = kasprintf(GFP_KERNEL, "devfreq-%s", dev_name(dev));
+	/* the downstream names, which mi_thermald looks for */
+	name = kasprintf(GFP_KERNEL, "thermal-devfreq-%d", atomic_fetch_inc(&devfreq_cdev_id));
 	if (!name)
 		goto remove_qos_req;
 
