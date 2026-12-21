@@ -676,6 +676,98 @@ static void qcom_pas_unassign_memory_region(struct qcom_pas *pas)
 	}
 }
 
+/*
+ * MUNCH 4.19 compat: vendor init writes /sys/kernel/boot_<name>/boot = 1 to
+ * start adsp/cdsp/slpi once /vendor (firmware) is mounted. The early auto-boot
+ * fails with -ENOENT, so mirror the 4.19 PIL boot nodes here.
+ */
+struct munch_boot_node {
+	struct kobject *kobj;
+	struct rproc *rproc;
+	bool booted;
+};
+static struct munch_boot_node munch_boot_nodes[6];
+static DEFINE_MUTEX(munch_boot_lock);
+
+static ssize_t munch_boot_store(struct kobject *kobj, struct kobj_attribute *attr,
+				const char *buf, size_t count)
+{
+	int i, val, ret = 0;
+
+	if (kstrtoint(buf, 0, &val))
+		return -EINVAL;
+	mutex_lock(&munch_boot_lock);
+	for (i = 0; i < ARRAY_SIZE(munch_boot_nodes); i++) {
+		struct munch_boot_node *n = &munch_boot_nodes[i];
+
+		if (n->kobj != kobj)
+			continue;
+		if (val == 1 && !n->booted) {
+			ret = rproc_boot(n->rproc);
+			if (!ret)
+				n->booted = true;
+		}
+		break;
+	}
+	mutex_unlock(&munch_boot_lock);
+	return ret ? ret : count;
+}
+
+static ssize_t munch_boot_show(struct kobject *kobj, struct kobj_attribute *attr,
+			       char *buf)
+{
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(munch_boot_nodes); i++)
+		if (munch_boot_nodes[i].kobj == kobj)
+			return sysfs_emit(buf, "%d\n", munch_boot_nodes[i].booted);
+	return sysfs_emit(buf, "0\n");
+}
+
+static struct kobj_attribute munch_boot_attr =
+	__ATTR(boot, 0220, NULL, munch_boot_store);
+static struct kobj_attribute munch_boot_state_attr =
+	__ATTR(booted, 0444, munch_boot_show, NULL);
+
+static void munch_boot_sysfs_add(struct rproc *rproc)
+{
+	char name[32];
+	int i;
+
+	/* drivers/vendor/techpack/audio adsp-loader owns /sys/kernel/boot_adsp */
+	if (!strcmp(rproc->name, "adsp"))
+		return;
+
+	snprintf(name, sizeof(name), "boot_%s", rproc->name);
+	mutex_lock(&munch_boot_lock);
+	for (i = 0; i < ARRAY_SIZE(munch_boot_nodes); i++) {
+		struct munch_boot_node *n = &munch_boot_nodes[i];
+
+		/* a re-probe of the same remoteproc takes its node back */
+		if (n->kobj && !strcmp(kobject_name(n->kobj), name)) {
+			n->rproc = rproc;
+			n->booted = false;
+			goto out;
+		}
+	}
+	for (i = 0; i < ARRAY_SIZE(munch_boot_nodes); i++) {
+		struct munch_boot_node *n = &munch_boot_nodes[i];
+
+		if (n->kobj)
+			continue;
+		n->kobj = kobject_create_and_add(name, kernel_kobj);
+		if (!n->kobj)
+			break;
+		n->rproc = rproc;
+		if (sysfs_create_file(n->kobj, &munch_boot_attr.attr) ||
+		    sysfs_create_file(n->kobj, &munch_boot_state_attr.attr))
+			dev_warn(&rproc->dev, "boot sysfs attrs failed\n");
+		break;
+	}
+out:
+	mutex_unlock(&munch_boot_lock);
+}
+
 static int qcom_pas_probe(struct platform_device *pdev)
 {
 	const struct qcom_pas_data *desc;
@@ -783,6 +875,7 @@ static int qcom_pas_probe(struct platform_device *pdev)
 	if (ret)
 		goto remove_ssr_sysmon;
 
+	munch_boot_sysfs_add(rproc);
 	return 0;
 
 remove_ssr_sysmon:
