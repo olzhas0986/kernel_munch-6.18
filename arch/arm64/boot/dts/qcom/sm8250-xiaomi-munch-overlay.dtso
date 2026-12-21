@@ -1,0 +1,1316 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+/*
+ * Xiaomi POCO F4 (munch), the board. The boot loader applies it from the dtbo
+ * partition on top of sm8250-xiaomi-munch-base.dtb from vendor_boot.
+ */
+
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/clock/qcom,camcc-sm8250.h>
+#include <dt-bindings/clock/qcom,dispcc-sm8250.h>
+#include <dt-bindings/clock/qcom,dsi-phy-28nm.h>
+#include <dt-bindings/clock/qcom,gcc-sm8250.h>
+#include <dt-bindings/clock/qcom,gpucc-sm8250.h>
+#include <dt-bindings/clock/qcom,rpmh.h>
+#include <dt-bindings/clock/qcom,videocc-sm8250.h>
+#include <dt-bindings/dma/qcom-gpi.h>
+#include <dt-bindings/firmware/qcom,scm.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/iio/qcom,spmi-vadc.h>
+#include <dt-bindings/input/linux-event-codes.h>
+#include <dt-bindings/interconnect/qcom,icc.h>
+#include <dt-bindings/interconnect/qcom,osm-l3.h>
+#include <dt-bindings/interconnect/qcom,sm8250.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/leds/common.h>
+#include <dt-bindings/mailbox/qcom-ipcc.h>
+#include <dt-bindings/media/video-interfaces.h>
+#include <dt-bindings/phy/phy-qcom-qmp.h>
+#include <dt-bindings/power/qcom,rpmhpd.h>
+#include <dt-bindings/power/qcom-rpmpd.h>
+#include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+#include <dt-bindings/soc/qcom,apr.h>
+#include <dt-bindings/soc/qcom,rpmh-rsc.h>
+#include <dt-bindings/sound/qcom,q6afe.h>
+#include <dt-bindings/sound/qcom,q6asm.h>
+#include <dt-bindings/spmi/spmi.h>
+#include <dt-bindings/thermal/thermal.h>
+#include <dt-bindings/usb/pd.h>
+#include "munch-sdx55.dtsi"
+
+/ {
+	/* The boot loader selects the overlay by the board id */
+	compatible = "xiaomi,munch", "qcom,sm8250";
+	qcom,board-id = <0x32 0>;
+};
+
+&{/} {
+	model = "Xiaomi POCO F4";
+	compatible = "xiaomi,munch", "qcom,sm8250";
+
+	qcom,board-id = <0x32 0>;
+
+	chassis-type = "handset";
+
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		framebuffer: framebuffer@9c000000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0x9c000000 0x0 0x2300000>;
+			width = <1080>;
+			height = <2400>;
+			stride = <(1080 * 4)>;
+			format = "a8r8g8b8";
+			panel = <&panel_size>;
+		};
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+
+		pinctrl-0 = <&vol_up_n>;
+		pinctrl-names = "default";
+
+		key-vol-up {
+			label = "Volume Up";
+			gpios = <&pm8150_gpios 6 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_VOLUMEUP>;
+			debounce-interval = <15>;
+			linux,can-disable;
+			wakeup-source;
+		};
+	};
+
+	/* Disabled because the framebuffer would wait for a driver */
+	panel_size: panel-size {
+		width-mm = <70>;
+		height-mm = <155>;
+		status = "disabled";
+	};
+
+	/* This is really ebi.lvl, here only for a complete supply map */
+	vreg_s6c_0p88: smpc6-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "vreg_s6c_0p88";
+		regulator-min-microvolt = <880000>;
+		regulator-max-microvolt = <880000>;
+		regulator-always-on;
+		vin-supply = <&vph_pwr>;
+	};
+
+	vph_pwr: vph-pwr-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "vph_pwr";
+		regulator-min-microvolt = <3700000>;
+		regulator-max-microvolt = <3700000>;
+	};
+};
+
+&adsp {
+	/* stock split image, ueventd loads it from /vendor/firmware_mnt/image */
+	firmware-name = "adsp.mdt";
+	status = "okay";
+};
+
+&apps_rsc {
+	regulators-0 {
+		compatible = "qcom,pm8150-rpmh-regulators";
+		qcom,pmic-id = "a";
+
+		vdd-s1-supply = <&vph_pwr>;
+		vdd-s2-supply = <&vph_pwr>;
+		vdd-s3-supply = <&vph_pwr>;
+		vdd-s4-supply = <&vph_pwr>;
+		vdd-s5-supply = <&vph_pwr>;
+		vdd-s6-supply = <&vph_pwr>;
+		vdd-s7-supply = <&vph_pwr>;
+		vdd-s8-supply = <&vph_pwr>;
+		vdd-s9-supply = <&vph_pwr>;
+		vdd-s10-supply = <&vph_pwr>;
+		vdd-l1-l8-l11-supply = <&vreg_s6c_0p88>;
+		vdd-l2-l10-supply = <&vreg_bob>;
+		vdd-l3-l4-l5-l18-supply = <&vreg_s6a_0p95>;
+		vdd-l6-l9-supply = <&vreg_s8c_1p35>;
+		vdd-l7-l12-l14-l15-supply = <&vreg_s5a_1p9>;
+		vdd-l13-l16-l17-supply = <&vreg_bob>;
+
+		vreg_s4a_1p8: smps4 {
+			regulator-name = "vreg_s4a_1p8";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1920000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
+		};
+
+		vreg_s5a_1p9: smps5 {
+			regulator-name = "vreg_s5a_1p9";
+			regulator-min-microvolt = <1900000>;
+			regulator-max-microvolt = <2040000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
+		};
+
+		vreg_s6a_0p95: smps6 {
+			regulator-name = "vreg_s6a_0p95";
+			regulator-min-microvolt = <950000>;
+			regulator-max-microvolt = <1128000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
+		};
+
+		vreg_l2a_3p1: ldo2 {
+			regulator-name = "vreg_l2a_3p1";
+			regulator-min-microvolt = <3072000>;
+			regulator-max-microvolt = <3072000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l5a_0p88: ldo5 {
+			regulator-name = "vreg_l5a_0p88";
+			regulator-min-microvolt = <880000>;
+			regulator-max-microvolt = <880000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l6a_1p2: ldo6 {
+			regulator-name = "vreg_l6a_1p2";
+			regulator-min-microvolt = <1200000>;
+			regulator-max-microvolt = <1200000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-allow-set-load;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l7a_1p8: ldo7 {
+			regulator-name = "vreg_l7a_1p8";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l9a_1p2: ldo9 {
+			regulator-name = "vreg_l9a_1p2";
+			regulator-min-microvolt = <1200000>;
+			regulator-max-microvolt = <1200000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l12a_1p8: ldo12 {
+			regulator-name = "vreg_l12a_1p8";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l13a_3p0: ldo13 {
+			regulator-name = "vreg_l13a_3p0";
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3000000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l14a_1p88: ldo14 {
+			regulator-name = "vreg_l14a_1p88";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1880000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		/* Antenna front end of the QCA6390 */
+		vreg_l16a_3p0: ldo16 {
+			regulator-name = "vreg_l16a_3p0";
+			regulator-min-microvolt = <3024000>;
+			regulator-max-microvolt = <3304000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l17a_3p0: ldo17 {
+			regulator-name = "vreg_l17a_3p0";
+			regulator-min-microvolt = <2496000>;
+			regulator-max-microvolt = <3008000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-allow-set-load;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
+		};
+	};
+
+	regulators-1 {
+		compatible = "qcom,pm8150l-rpmh-regulators";
+		qcom,pmic-id = "c";
+
+		vdd-s1-supply = <&vph_pwr>;
+		vdd-s2-supply = <&vph_pwr>;
+		vdd-s3-supply = <&vph_pwr>;
+		vdd-s4-supply = <&vph_pwr>;
+		vdd-s5-supply = <&vph_pwr>;
+		vdd-s6-supply = <&vph_pwr>;
+		vdd-s7-supply = <&vph_pwr>;
+		vdd-s8-supply = <&vph_pwr>;
+		vdd-l1-l8-supply = <&vreg_s4a_1p8>;
+		vdd-l2-l3-supply = <&vreg_s8c_1p35>;
+		vdd-l4-l5-l6-supply = <&vreg_bob>;
+		vdd-l7-l11-supply = <&vreg_bob>;
+		vdd-l9-l10-supply = <&vreg_bob>;
+		vdd-bob-supply = <&vph_pwr>;
+
+		vreg_l1c_1p8: ldo1 {
+			regulator-name = "vreg_l1c_1p8";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l3c_1p2: ldo3 {
+			regulator-name = "vreg_l3c_1p2";
+			regulator-min-microvolt = <1200000>;
+			regulator-max-microvolt = <1208000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l10c_3p3: ldo10 {
+			regulator-name = "vreg_l10c_3p3";
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3312000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l11c_3p0: ldo11 {
+			regulator-name = "vreg_l11c_3p0";
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3000000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_bob: bob {
+			regulator-name = "vreg_bob";
+			regulator-min-microvolt = <3008000>;
+			regulator-max-microvolt = <3960000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
+		};
+
+		vreg_s8c_1p35: smps8 {
+			regulator-name = "vreg_s8c_1p35";
+			regulator-min-microvolt = <1350000>;
+			regulator-max-microvolt = <1400000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
+		};
+	};
+};
+
+&cpu7_opp_table {
+	opp-3187200000 {
+		opp-hz = /bits/ 64 <3187200000>;
+		opp-peak-kBps = <8368000 51609600>;
+	};
+};
+
+&gmu {
+	status = "disabled"; /* bring-up */
+};
+
+&gpi_dma0 {
+	status = "okay";
+};
+
+&gpi_dma2 {
+	status = "okay";
+};
+
+&gpu {
+	status = "disabled"; /* bring-up */
+};
+
+/* For LPDDR5 */
+&gpu_opp_table {
+	opp-670000000 {
+		opp-peak-kBps = <(2736 * 4 * 1000)>;
+	};
+
+	opp-587000000 {
+		opp-peak-kBps = <(2736 * 4 * 1000)>;
+	};
+
+	opp-525000000 {
+		opp-peak-kBps = <(1555 * 4 * 1000)>;
+	};
+
+	opp-490000000 {
+		opp-peak-kBps = <(1555 * 4 * 1000)>;
+	};
+
+	opp-441600000 {
+		opp-peak-kBps = <(1555 * 4 * 1000)>;
+	};
+
+	opp-400000000 {
+		opp-peak-kBps = <(1555 * 4 * 1000)>;
+	};
+
+	opp-305000000 {
+		opp-peak-kBps = <(451 * 4 * 1000)>;
+	};
+};
+
+&gpu_zap_shader {
+	firmware-name = "a650_zap.mdt";	/* /vendor/firmware, as stock */
+};
+
+&i2c1 {
+	clock-frequency = <400000>;
+	status = "okay";
+
+	nfc@28 {
+		compatible = "qcom,nq-nci";
+		reg = <0x28>;
+		interrupts-extended = <&tlmm 111 IRQ_TYPE_LEVEL_HIGH>;
+		qcom,nq-irq = <&tlmm 111 GPIO_ACTIVE_HIGH>;
+		qcom,nq-ven = <&tlmm 83 GPIO_ACTIVE_HIGH>;
+		qcom,nq-firm = <&tlmm 110 GPIO_ACTIVE_HIGH>;
+		qcom,nq-clkreq = <&tlmm 7 GPIO_ACTIVE_HIGH>;
+		pinctrl-0 = <&nfc_default>;
+		pinctrl-names = "default";
+	};
+};
+
+&i2c15 {
+	clock-frequency = <400000>;
+	status = "okay";
+
+	/* Linear actuator, the tuning is the one of the stock kernel */
+	vibrator@5a {
+		compatible = "awinic,awinic_haptic";
+		reg = <0x5a>;
+		interrupts-extended = <&tlmm 129 IRQ_TYPE_EDGE_FALLING>;
+		/* the driver drives the line itself, low is reset */
+		reset-gpios = <&tlmm 130 GPIO_ACTIVE_HIGH>;
+		pinctrl-0 = <&vibrator_default>;
+		pinctrl-names = "default";
+
+		aw86927_vib_mode = <0x00>;
+		aw86927_vib_f0_pre = <0x6a4>;
+		aw86927_vib_f0_cali_percen = <0x07>;
+		aw86927_vib_cont_drv1_lvl = <0x7f>;
+		aw86927_vib_cont_drv2_lvl = <0x36>;
+		aw86927_vib_cont_drv1_time = <0x04>;
+		aw86927_vib_cont_drv2_time = <0x06>;
+		aw86927_vib_cont_drv_width = <0x6a>;
+		aw86927_vib_cont_wait_num = <0x06>;
+		aw86927_vib_cont_brk_time = <0x08>;
+		aw86927_vib_cont_track_margin = <0x0c>;
+		aw86927_vib_brk_bst_md = <0x00>;
+		aw86927_vib_cont_tset = <0x06>;
+		aw86927_vib_cont_bemf_set = <0x02>;
+		aw86927_vib_cont_bst_brk_gain = <0x05>;
+		aw86927_vib_cont_brk_gain = <0x08>;
+		aw86927_vib_d2s_gain = <0x04>;
+		aw86927_vib_trig_config = <
+			0x01 0x00 0x01 0x01 0x01 0x02 0x00 0x00 0x01 0x00 0x00
+			0x01 0x00 0x02 0x00 0x00 0x01 0x00 0x00 0x01 0x00 0x02
+			0x00 0x00>;
+		aw86927_vib_bst_vol_default = <0x47>;
+		aw86927_vib_bst_vol_ram = <0x47>;
+		aw86927_vib_bst_vol_rtp = <0x47>;
+		vib_effect_id_boundary = <0x0a>;
+		vib_effect_max = <0xc5>;
+		vib_rtp_time = <
+			0x14 0x14 0x14 0x14 0x14 0x14 0x14 0x14 0x4e20 0x3a98
+			0x3a98 0x4e20 0x61a8 0x3a98 0x7530 0x61a8 0x4e20 0x4e20
+			0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20
+			0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20
+			0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20
+			0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20
+			0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20
+			0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20
+			0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20
+			0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20
+			0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20
+			0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20
+			0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20
+			0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20
+			0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20
+			0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20
+			0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20
+			0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20
+			0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20
+			0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20
+			0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20 0x4e20
+			0x4e20 0x4e20 0x4e20 0x4e20 0x4e20>;
+
+		wf_0 {
+			qcom,effect-id = <0x00>;
+			qcom,wf-vmax-mv = <0xe10>;
+			qcom,wf-pattern = [3e 3e];
+			qcom,wf-brake-pattern = <0x2010000>;
+			qcom,wf-play-rate-us = <0x4e20>;
+		};
+
+		wf_1 {
+			qcom,effect-id = <0x01>;
+			qcom,wf-vmax-mv = <0xe10>;
+			qcom,wf-pattern = [7e 3e];
+			qcom,wf-brake-pattern = <0x3010000>;
+			qcom,wf-play-rate-us = <0x4e20>;
+		};
+
+		wf_2 {
+			qcom,effect-id = <0x02>;
+			qcom,wf-vmax-mv = <0xe10>;
+			qcom,wf-pattern = [7e 3e];
+			qcom,wf-brake-pattern = <0x2010000>;
+			qcom,wf-play-rate-us = <0x4e20>;
+		};
+
+		wf_3 {
+			qcom,effect-id = <0x03>;
+			qcom,wf-vmax-mv = <0xe10>;
+			qcom,wf-pattern = [3e 3e];
+			qcom,wf-brake-pattern = <0x2010000>;
+			qcom,wf-play-rate-us = <0x4e20>;
+		};
+
+		wf_4 {
+			qcom,effect-id = <0x04>;
+			qcom,wf-vmax-mv = <0xe10>;
+			qcom,wf-pattern = [3e 3e];
+			qcom,wf-brake-pattern = <0x2010000>;
+			qcom,wf-play-rate-us = <0x6d60>;
+		};
+
+		wf_5 {
+			qcom,effect-id = <0x05>;
+			qcom,wf-vmax-mv = <0xe10>;
+			qcom,wf-pattern = [7e 7e 7e];
+			qcom,wf-brake-pattern = <0x3030100>;
+			qcom,wf-play-rate-us = <0x4e20>;
+		};
+
+		wf_6 {
+			qcom,effect-id = <0x06>;
+			qcom,wf-vmax-mv = <0xe10>;
+			qcom,wf-pattern = [3e 3e];
+			qcom,wf-brake-pattern = <0x2010000>;
+			qcom,wf-play-rate-us = <0x4e20>;
+		};
+
+		wf_7 {
+			qcom,effect-id = <0x07>;
+			qcom,wf-vmax-mv = <0xe10>;
+			qcom,wf-pattern = [3e 3e];
+			qcom,wf-brake-pattern = <0x2010000>;
+			qcom,wf-play-rate-us = <0x4e20>;
+		};
+
+		wf_8 {
+			qcom,effect-id = <0x08>;
+			qcom,wf-vmax-mv = <0xe10>;
+			qcom,wf-pattern = [3e 3e];
+			qcom,wf-brake-pattern = <0x2010000>;
+			qcom,wf-play-rate-us = <0x4e20>;
+		};
+
+		wf_9 {
+			qcom,effect-id = <0x09>;
+			qcom,wf-vmax-mv = <0xe10>;
+			qcom,wf-pattern = [3e 3e];
+			qcom,wf-brake-pattern = <0x2010000>;
+			qcom,wf-play-rate-us = <0x4e20>;
+		};
+	};
+};
+
+&mdss {
+	status = "okay";
+};
+
+&mdss_dsi0 {
+	vdda-supply = <&vreg_l9a_1p2>;
+	status = "okay";
+
+	munch_panel: panel@0 {
+		compatible = "xiaomi,munch-l11r";
+		reg = <0>;
+
+		vddio-supply = <&vreg_l14a_1p88>;
+		vci-supply = <&vreg_l11c_3p0>;
+		reset-gpios = <&tlmm 12 GPIO_ACTIVE_LOW>;
+
+		pinctrl-0 = <&panel_default>;
+		pinctrl-names = "default";
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&mdss_dsi0_out>;
+			};
+		};
+	};
+};
+
+&mdss_dsi0_out {
+	remote-endpoint = <&panel_in>;
+	data-lanes = <0 1 2 3>;
+};
+
+&mdss_dsi0_phy {
+	vdds-supply = <&vreg_l5a_0p88>;
+	status = "okay";
+};
+
+&pcie0 {
+	/* The reference clock of the PHYs runs at 100 MHz */
+	required-opps = <&rpmhpd_opp_svs>;
+	status = "okay";
+};
+
+&pcie0_phy {
+	vdda-phy-supply = <&vreg_l5a_0p88>;
+	vdda-pll-supply = <&vreg_l9a_1p2>;
+	status = "okay";
+};
+
+&pm8150_gpios {
+	vol_up_n: vol-up-n-state {
+		pins = "gpio6";
+		function = "normal";
+		power-source = <1>;
+		input-enable;
+		bias-pull-up;
+	};
+};
+
+&pm8150l_flash {
+	status = "okay";
+
+	led-0 {
+		function = LED_FUNCTION_TORCH;
+		color = <LED_COLOR_ID_WHITE>;
+		led-sources = <1>, <2>;
+		led-max-microamp = <300000>;
+	};
+};
+
+&pon {
+	mode-bootloader = <0x2>;
+	mode-recovery = <0x1>;
+};
+
+&pon_pwrkey {
+	status = "okay";
+};
+
+&pon_resin {
+	linux,code = <KEY_VOLUMEDOWN>;
+	status = "okay";
+};
+
+&qup_spi4_cs {
+	drive-strength = <6>;
+	bias-disable;
+};
+
+&qup_spi4_data_clk {
+	drive-strength = <6>;
+	bias-disable;
+};
+
+&qupv3_id_0 {
+	status = "okay";
+};
+
+&qupv3_id_2 {
+	status = "okay";
+};
+
+/* The DC dimming switch of the stock kernel, at its sysfs path */
+&soc {
+	/* msm-4.19 xiaomi_touch (stock dtbo fragment@120) */
+	xiaomi_touch {
+		compatible = "xiaomi-touch";
+		status = "okay";
+		touch,name = "xiaomi-touch";
+	};
+
+	qcom,dsi-display-primary {
+		compatible = "qcom,dsi-display-primary";
+	};
+};
+
+&spi4 {
+	pinctrl-0 = <&qup_spi4_data_clk>, <&qup_spi4_cs>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	touchscreen@0 {
+		compatible = "focaltech,fts";
+		reg = <0>;
+		spi-max-frequency = <6000000>;
+
+		focaltech,irq-gpio = <&tlmm 39 GPIO_ACTIVE_HIGH>;
+		focaltech,reset-gpio = <&tlmm 33 GPIO_ACTIVE_HIGH>;
+		focaltech,max-touch-number = <10>;
+		focaltech,display-coords = <0 0 10800 24000>;
+
+		vcc_i2c-supply = <&vreg_l1c_1p8>;
+		vdd-supply = <&vreg_l10c_3p3>;
+
+		pinctrl-0 = <&ts_int_reset_default>;
+		pinctrl-names = "default";
+
+		panel = <&munch_panel>;
+	};
+};
+
+&slpi {
+	/* stock split image, ueventd loads it from /vendor/firmware_mnt/image */
+	firmware-name = "slpi.mdt";
+	status = "okay";
+};
+
+&cdsp {
+	firmware-name = "cdsp.mdt";
+	status = "okay";
+};
+
+&ice {
+	/* kona TZ takes wrappedkey_v0 keys (CE type SCM) */
+	assigned-clocks = <&gcc GCC_UFS_PHY_ICE_CORE_CLK>;
+	assigned-clock-rates = <300000000>;
+	qcom,ice-tz-wrapped-keys;
+};
+
+&ufs_mem_hc {
+	vcc-supply = <&vreg_l17a_3p0>;
+	vcc-max-microamp = <800000>;
+	vccq-supply = <&vreg_l6a_1p2>;
+	vccq-max-microamp = <800000>;
+	vccq2-supply = <&vreg_s4a_1p8>;
+	vccq2-max-microamp = <800000>;
+	status = "okay";
+};
+
+&ufs_mem_phy {
+	vdda-phy-supply = <&vreg_l5a_0p88>;
+	vdda-pll-supply = <&vreg_l9a_1p2>;
+	status = "okay";
+};
+
+/* The port only has the USB 2.0 lines */
+&usb_1 {
+	/* For the master clock at 200 MHz */
+	required-opps = <&rpmhpd_opp_nom>;
+	qcom,select-utmi-as-pipe-clk;
+	status = "okay";
+};
+
+&usb_1_dwc3 {
+	dr_mode = "otg";
+	usb-role-switch;
+	maximum-speed = "high-speed";
+	usb-psy-name = "usb";
+	phys = <&usb_1_hsphy>;
+	phy-names = "usb2-phy";
+	/* number 2 belongs to the ADSP, see usb-audio-offload */
+	num-hc-interrupters = /bits/ 16 <3>;
+};
+
+&usb_1_hsphy {
+	vdda-pll-supply = <&vreg_l5a_0p88>;
+	vdda18-supply = <&vreg_l12a_1p8>;
+	vdda33-supply = <&vreg_l2a_3p1>;
+	status = "okay";
+};
+
+#include "munch-vidc.dtsi"
+
+&tlmm {
+	/* Used by the secure world, reading them aborts */
+	gpio-reserved-ranges = <28 4>, <40 4>;
+
+	ap2mdm_default: ap2mdm-default-state {
+		pins = "gpio56", "gpio57";
+		function = "gpio";
+		drive-strength = <16>;
+		bias-disable;
+	};
+
+	bt_en_state: bt-default-state {
+		pins = "gpio21";
+		function = "gpio";
+		drive-strength = <16>;
+		output-low;
+		bias-pull-up;
+	};
+
+	fp_int_default: fp-int-default-state {
+		pins = "gpio23";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	mdm2ap_default: mdm2ap-default-state {
+		pins = "gpio1", "gpio3";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	panel_default: panel-default-state {
+		reset-pins {
+			pins = "gpio12";
+			function = "gpio";
+			drive-strength = <8>;
+			bias-disable;
+		};
+
+		te-pins {
+			pins = "gpio66";
+			function = "mdp_vsync";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+	};
+
+	/* The top speaker is also the earpiece, high selects that */
+	speaker-switch-hog {
+		gpio-hog;
+		gpios = <127 GPIO_ACTIVE_HIGH>;
+		output-low;
+		line-name = "speaker-switch";
+	};
+
+	nfc_default: nfc-default-state {
+		irq-pins {
+			pins = "gpio111";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+
+		enable-pins {
+			pins = "gpio83", "gpio110";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		clkreq-pins {
+			pins = "gpio7";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+	};
+
+	pm8008_default: pm8008-default-state {
+		int-pins {
+			pins = "gpio84";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		reset-pins {
+			pins = "gpio77";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+	};
+
+	tert_mi2s_data1_active: tert-mi2s-data1-active-state {
+		pins = "gpio137";
+		function = "mi2s2_data1";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	vibrator_default: vibrator-default-state {
+		int-pins {
+			pins = "gpio129";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+
+		reset-pins {
+			pins = "gpio130";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	ts_int_reset_default: ts-int-reset-default-state {
+		pins = "gpio33", "gpio39";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-pull-up;
+	};
+
+	wcd938x_reset_default: wcd938x-reset-default-state {
+		pins = "gpio32";
+		function = "gpio";
+		drive-strength = <16>;
+		output-high;
+	};
+
+	wlan_en_state: wlan-default-state {
+		pins = "gpio20";
+		function = "gpio";
+		drive-strength = <16>;
+		output-low;
+		bias-pull-up;
+	};
+};
+
+&{/} {
+	thermal-zones {
+		conn_therm {
+			thermal-sensors = <&pm8150b_adc_tm 0>;
+			trips {
+				active-config0 {
+					temperature = <125000>;
+					hysteresis = <1000>;
+					type = "passive";
+				};
+			};
+		};
+
+		xo-therm-adc {
+			thermal-sensors = <&pm8150_adc_tm 0>;
+			trips {
+				active-config0 {
+					temperature = <125000>;
+					hysteresis = <1000>;
+					type = "passive";
+				};
+			};
+		};
+
+		cpu_therm {
+			thermal-sensors = <&pm8150_adc_tm 1>;
+			trips {
+				active-config0 {
+					temperature = <125000>;
+					hysteresis = <1000>;
+					type = "passive";
+				};
+			};
+		};
+
+		quiet_therm {
+			thermal-sensors = <&pm8150_adc_tm 2>;
+			trips {
+				active-config0 {
+					temperature = <125000>;
+					hysteresis = <1000>;
+					type = "passive";
+				};
+			};
+		};
+
+		flash_therm {
+			thermal-sensors = <&pm8150_adc_tm 3>;
+			trips {
+				active-config0 {
+					temperature = <125000>;
+					hysteresis = <1000>;
+					type = "passive";
+				};
+			};
+		};
+
+		pa_therm0 {
+			thermal-sensors = <&pm8150l_adc_tm 0>;
+			trips {
+				active-config0 {
+					temperature = <125000>;
+					hysteresis = <1000>;
+					type = "passive";
+				};
+			};
+		};
+
+		pa_therm1 {
+			thermal-sensors = <&pm8150l_adc_tm 1>;
+			trips {
+				active-config0 {
+					temperature = <125000>;
+					hysteresis = <1000>;
+					type = "passive";
+				};
+			};
+		};
+
+		charger_therm0 {
+			thermal-sensors = <&pm8150l_adc_tm 2>;
+			trips {
+				active-config0 {
+					temperature = <125000>;
+					hysteresis = <1000>;
+					type = "passive";
+				};
+			};
+		};
+
+		wifi_therm {
+			thermal-sensors = <&pm8150l_adc_tm 3>;
+			trips {
+				active-config0 {
+					temperature = <125000>;
+					hysteresis = <1000>;
+					type = "passive";
+				};
+			};
+		};
+	};
+};
+
+&pm8150b_adc {
+	conn-therm-channel@0 {
+		reg = <ADC5_AMUX_THM3_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		label = "conn_therm";
+	};
+};
+
+&pm8150b_adc_tm {
+	status = "okay";
+
+	conn-therm@0 {
+		reg = <0>;
+		io-channels = <&pm8150b_adc ADC5_AMUX_THM3_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time-us = <200>;
+	};
+};
+
+&pm8150_adc {
+	xo-therm-adc-channel@0 {
+		reg = <ADC5_XO_THERM_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		label = "xo-therm-adc";
+	};
+
+	cpu-therm-channel@1 {
+		reg = <ADC5_AMUX_THM1_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		label = "cpu_therm";
+	};
+
+	quiet-therm-channel@2 {
+		reg = <ADC5_AMUX_THM2_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		label = "quiet_therm";
+	};
+
+	flash-therm-channel@3 {
+		reg = <ADC5_GPIO1_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		label = "flash_therm";
+	};
+};
+
+&pm8150_adc_tm {
+	status = "okay";
+
+	xo-therm-adc@0 {
+		reg = <0>;
+		io-channels = <&pm8150_adc ADC5_XO_THERM_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time-us = <200>;
+	};
+
+	cpu-therm@1 {
+		reg = <1>;
+		io-channels = <&pm8150_adc ADC5_AMUX_THM1_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time-us = <200>;
+	};
+
+	quiet-therm@2 {
+		reg = <2>;
+		io-channels = <&pm8150_adc ADC5_AMUX_THM2_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time-us = <200>;
+	};
+
+	flash-therm@3 {
+		reg = <3>;
+		io-channels = <&pm8150_adc ADC5_GPIO1_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time-us = <200>;
+	};
+};
+
+&pm8150l_adc {
+	pa-therm0-channel@0 {
+		reg = <ADC5_AMUX_THM1_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		label = "pa_therm0";
+	};
+
+	pa-therm1-channel@1 {
+		reg = <ADC5_AMUX_THM2_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		label = "pa_therm1";
+	};
+
+	charger-therm0-channel@2 {
+		reg = <ADC5_AMUX_THM3_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		label = "charger_therm0";
+	};
+
+	wifi-therm-channel@3 {
+		reg = <ADC5_GPIO1_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		label = "wifi_therm";
+	};
+};
+
+&pm8150l_adc_tm {
+	status = "okay";
+
+	pa-therm0@0 {
+		reg = <0>;
+		io-channels = <&pm8150l_adc ADC5_AMUX_THM1_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time-us = <200>;
+	};
+
+	pa-therm1@1 {
+		reg = <1>;
+		io-channels = <&pm8150l_adc ADC5_AMUX_THM2_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time-us = <200>;
+	};
+
+	charger-therm0@2 {
+		reg = <2>;
+		io-channels = <&pm8150l_adc ADC5_AMUX_THM3_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time-us = <200>;
+	};
+
+	wifi-therm@3 {
+		reg = <3>;
+		io-channels = <&pm8150l_adc ADC5_GPIO1_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time-us = <200>;
+	};
+};
+
+&pm8150_gpios {
+	flash_therm_default: flash-therm-default-state {
+		pins = "gpio3";
+		function = "normal";
+		bias-high-impedance;
+	};
+};
+
+&pm8150l_gpios {
+	wifi_therm_default: wifi-therm-default-state {
+		pins = "gpio5";
+		function = "normal";
+		bias-high-impedance;
+	};
+};
+
+&pm8150_adc {
+	pinctrl-names = "default";
+	pinctrl-0 = <&flash_therm_default>;
+};
+
+&pm8150l_adc {
+	pinctrl-names = "default";
+	pinctrl-0 = <&wifi_therm_default>;
+};
+
+#ifdef QCOM_SDE_DISPLAY
+#include "sm8250-xiaomi-munch-sde.dtsi"
+#endif
+
+#include "sm8250-xiaomi-munch-kgsl.dtsi"
+
+&soc {
+	smcinvoke@87900000 {
+		compatible = "qcom,smcinvoke";
+		reg = <0 0x87900000 0 0x2200000>;
+		reg-names = "secapp-region";
+	};
+
+	qseecom@82400000 {
+		compatible = "qcom,qseecom";
+		reg = <0 0x82400000 0 0x3a00000>;
+		reg-names = "secapp-region";
+		memory-region = <&qsecom_mem>;
+		qcom,hlos-num-ce-hw-instances = <1>;
+		qcom,hlos-ce-hw-instance = <0>;
+		qcom,qsee-ce-hw-instance = <0>;
+		qcom,disk-encrypt-pipe-pair = <2>;
+		qcom,support-fde;
+		qcom,no-clock-support;
+		qcom,fde-key-size;
+		qcom,appsbl-qseecom-support;
+		qcom,commonlib64-loaded-by-uefi;
+		qcom,qsee-reentrancy-support = <2>;
+	};
+};
+
+/* QCA6390 WLAN/BT: powered by pwrseq-qcom-wcn + pci-pwrctrl before PCIe0
+ * enumeration; the ported downstream cnss2/qcacld bind to the PCI device. */
+&{/} {
+	qca6390_pmu: qca6390-pmu {
+		compatible = "qcom,qca6390-pmu";
+
+		pinctrl-0 = <&wlan_en_state>;
+		pinctrl-names = "default";
+
+		vddaon-supply = <&vreg_s6a_0p95>;
+		vddpmu-supply = <&vreg_s6a_0p95>;
+		vddrfa0p95-supply = <&vreg_s6a_0p95>;
+		vddrfa1p3-supply = <&vreg_s8c_1p35>;
+		vddrfa1p9-supply = <&vreg_s5a_1p9>;
+		vddpcie1p3-supply = <&vreg_s8c_1p35>;
+		vddpcie1p9-supply = <&vreg_s5a_1p9>;
+		vddio-supply = <&vreg_s4a_1p8>;
+
+		wlan-enable-gpios = <&tlmm 20 GPIO_ACTIVE_HIGH>;
+		/* BT_EN (tlmm 21) is driven by the 4.19 btpower driver for the vendor BT HAL */
+
+		regulators {
+			vreg_pmu_rfa_cmn: ldo0 { regulator-name = "vreg_pmu_rfa_cmn"; };
+			vreg_pmu_aon_0p59: ldo1 { regulator-name = "vreg_pmu_aon_0p59"; };
+			vreg_pmu_wlcx_0p8: ldo2 { regulator-name = "vreg_pmu_wlcx_0p8"; };
+			vreg_pmu_wlmx_0p85: ldo3 { regulator-name = "vreg_pmu_wlmx_0p85"; };
+			vreg_pmu_btcmx_0p85: ldo4 { regulator-name = "vreg_pmu_btcmx_0p85"; };
+			vreg_pmu_rfa_0p8: ldo5 { regulator-name = "vreg_pmu_rfa_0p8"; };
+			vreg_pmu_rfa_1p2: ldo6 { regulator-name = "vreg_pmu_rfa_1p2"; };
+			vreg_pmu_rfa_1p7: ldo7 { regulator-name = "vreg_pmu_rfa_1p7"; };
+			vreg_pmu_pcie_0p9: ldo8 { regulator-name = "vreg_pmu_pcie_0p9"; };
+			vreg_pmu_pcie_1p8: ldo9 { regulator-name = "vreg_pmu_pcie_1p8"; };
+		};
+	};
+};
+
+&pcieport0 {
+	wifi@0 {
+		compatible = "pci17cb,1101";
+		reg = <0x10000 0x0 0x0 0x0 0x0>;
+
+		vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;
+		vddaon-supply = <&vreg_pmu_aon_0p59>;
+		vddwlcx-supply = <&vreg_pmu_wlcx_0p8>;
+		vddwlmx-supply = <&vreg_pmu_wlmx_0p85>;
+		vddrfa0p8-supply = <&vreg_pmu_rfa_0p8>;
+		vddrfa1p2-supply = <&vreg_pmu_rfa_1p2>;
+		vddrfa1p7-supply = <&vreg_pmu_rfa_1p7>;
+		vddpcie0p9-supply = <&vreg_pmu_pcie_0p9>;
+		vddpcie1p8-supply = <&vreg_pmu_pcie_1p8>;
+	};
+};
+
+/* Downstream cnss2 platform device (4.19 ABI for cnss-daemon / qcacld).
+ * The rails, WLAN_EN and the MHI channel table are owned by 6.18 code
+ * (pwrseq-qcom-wcn, pci-pwrctrl, cnss2 upstream MHI glue). */
+/* under soc like stock: init.target.rc writes
+ * /sys/devices/platform/soc/b0000000.qcom,cnss-qca6390/fs_ready */
+&soc {
+	wlan: qcom,cnss-qca6390@b0000000 {
+		compatible = "qcom,cnss-qca6390";
+		reg = <0x0 0xb0000000 0x0 0x10000>;
+		reg-names = "smmu_iova_ipa";
+		qcom,wlan-rc-num = <0>;
+		qcom,wlan-ramdump-dynamic = <0x420000>;
+		qcom,converged-dt;
+		cnss-daemon-support;
+		use-nv-mac;
+		cnss-enable-self-recovery;
+		qcom,bt-en-gpio = <&tlmm 21 GPIO_ACTIVE_HIGH>;
+		vdd-wlan-3antenna-supply = <&vreg_l16a_3p0>;
+		qcom,vdd-wlan-3antenna-config = <3024000 3304000 0 0 0>;
+	};
+};
+
+/* Bluetooth: vendor HAL uses /dev/ttyHS0 (uart6) + /dev/btpower */
+&uart6 {
+	status = "okay";
+};
+
+&{/} {
+	vendor {
+		compatible = "simple-bus";
+
+		bluetooth: bt_qca6390 {
+			compatible = "qca,qca6390";
+			pinctrl-names = "default";
+			pinctrl-0 = <&bt_en_state>;
+			qca,bt-reset-gpio = <&tlmm 21 0>; /* BT_EN */
+			qca,bt-vdd-aon-supply = <&vreg_s6a_0p95>;
+			qca,bt-vdd-dig-supply = <&vreg_s6a_0p95>;
+			qca,bt-vdd-rfa1-supply = <&vreg_s5a_1p9>;
+			qca,bt-vdd-rfa2-supply = <&vreg_s8c_1p35>;
+			qca,bt-vdd-asd-supply = <&vreg_l16a_3p0>;
+			/* ranges: the SMPS steps do not hit 0.95, 1.9 and 1.35 V exactly */
+			qca,bt-vdd-aon-voltage-level = <950000 1128000>;
+			qca,bt-vdd-dig-voltage-level = <950000 1128000>;
+			qca,bt-vdd-rfa1-voltage-level = <1900000 2040000>;
+			qca,bt-vdd-rfa2-voltage-level = <1350000 1400000>;
+			qca,bt-vdd-asd-voltage-level = <3024000 3304000>;
+		};
+	};
+};
+
+&soc {
+	fingerprint_goodix {
+		compatible = "goodix,gf3626";
+
+		interrupts-extended = <&tlmm 23 IRQ_TYPE_EDGE_RISING>;
+		reset-gpios = <&tlmm 24 GPIO_ACTIVE_LOW>;
+
+		vdd-supply = <&vreg_l13a_3p0>;
+
+		pinctrl-0 = <&fp_int_default>;
+		pinctrl-names = "default";
+
+		firmware-name = "gfmun";
+	};
+};
+#include "munch-audio/munch-audio.dtsi"
+
+#ifdef MUNCH_CAMERA
+#include "sm8250-xiaomi-munch-camera.dtsi"
+#endif
+#include "munch-fastrpc.dtsi"
+
+#ifdef MUNCH_CVP
+#include "munch-cvp.dtsi"
+#endif
+#include "munch-charger.dtsi"
+
+/* IR blaster (stock: qupv3_se2_spi ir-spi@0) */
+&spi2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&qup_spi2_data_clk>, <&qup_spi2_cs>;
+	status = "okay";
+
+	ir-spi@0 {
+		compatible = "ir-spi-led";
+		reg = <0>;
+		spi-max-frequency = <19200000>;
+	};
+};

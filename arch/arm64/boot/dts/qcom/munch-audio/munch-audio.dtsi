@@ -1,0 +1,146 @@
+/* munch: 4.19 (Xiaomi kona) audio DT for the ported techpack audio stack */
+#include "kona-audio.dtsi"
+#include "kona-audio-overlay.dtsi"
+#include "munch-audio-overlay.dtsi"
+#include "munch-audio-pinctrl.dtsi"
+
+&{/} {
+	reserved-memory {
+		/* Voice packets between the ADSP and the SDX55 over PCIe */
+		mailbox_mem: mailbox_region {
+			compatible = "shared-dma-pool";
+			no-map;
+			alloc-ranges = <0x0 0x80000000 0x0 0x80000000>;
+			alignment = <0x0 0x400000>;
+			size = <0x0 0x20000>;
+		};
+	};
+};
+
+&adsp_loader {
+	qcom,rproc-handle = <&adsp>; /* makes dtc emit a phandle for &adsp */
+};
+
+&i2c3 {
+	status = "ok";
+	/* TOP Speaker */
+	tfa98xx@34 {
+		compatible = "nxp,tfa98xx";
+		reset-gpio = <&tlmm 114 0>;
+		irq-gpio = <&tlmm 113 0>;
+		spk-sw-gpio = <&tlmm 127 0>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <113 0>;
+		interrupt-names = "smartpa_irq";
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&smartpa_top_int_active &smartpa_enable_top_active>;
+		pinctrl-1 = <&smartpa_top_int_suspend &smartpa_enable_top_suspend>;
+		reg = <0x34>;
+		status = "ok";
+	};
+	/* Bottom Speaker */
+	tfa98xx@35 {
+		compatible = "nxp,tfa98xx";
+		reset-gpio = <&tlmm 140 0>;
+		irq-gpio = <&tlmm 112 0>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <112 0>;
+		interrupt-names = "smartpa_irq";
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&smartpa_bot_int_active &smartpa_enable_bot_active>;
+		pinctrl-1 = <&smartpa_bot_int_suspend &smartpa_enable_bot_suspend>;
+		reg = <0x35>;
+		status = "ok";
+	};
+};
+
+/* munch has no WSA881x; GPIO127 belongs to the top TFA9874 speaker switch */
+&wsa_spkr_en1 {
+	status = "disabled";
+};
+
+&wsa_spkr_en2 {
+	status = "disabled";
+};
+
+&{/} {
+	aliases {
+		/* an overlay cannot refer to its own nodes by path */
+		swr0 = "/soc@0/qcom,msm-audio-apr/qcom,q6core-audio/bolero-cdc/wsa-macro@3240000/wsa_swr_master";
+		swr1 = "/soc@0/qcom,msm-audio-apr/qcom,q6core-audio/bolero-cdc/rx-macro@3200000/rx_swr_master";
+		swr2 = "/soc@0/qcom,msm-audio-apr/qcom,q6core-audio/bolero-cdc/tx-macro@3220000/tx_swr_master";
+	};
+};
+
+/* Bluetooth audio: ADSP -> SLIMbus -> QCA6390 */
+&soc {
+	slimbam: dma-controller@3a84000 {
+		compatible = "qcom,bam-v1.7.4", "qcom,bam-v1.7.0";
+		reg = <0 0x03a84000 0 0x2c000>;
+		interrupts = <GIC_SPI 164 IRQ_TYPE_LEVEL_HIGH>;
+		#dma-cells = <1>;
+		qcom,controlled-remotely;
+		num-channels = <31>;
+		qcom,ee = <1>;
+		qcom,num-ees = <2>;
+		iommus = <&apps_smmu 0x1826 0x0>,
+			 <&apps_smmu 0x182f 0x0>,
+			 <&apps_smmu 0x1830 0x1>;
+	};
+
+	slim-ngd@3ac0000 {
+		compatible = "qcom,slim-ngd-v2.1.0";
+		reg = <0 0x03ac0000 0 0x2c000>;
+		interrupts = <GIC_SPI 163 IRQ_TYPE_LEVEL_HIGH>;
+		dmas = <&slimbam 3>, <&slimbam 4>;
+		dma-names = "rx", "tx";
+		iommus = <&apps_smmu 0x1826 0x0>,
+			 <&apps_smmu 0x182f 0x0>,
+			 <&apps_smmu 0x1830 0x1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		slim@1 {
+			reg = <1>;
+			#address-cells = <2>;
+			#size-cells = <0>;
+
+			btfm_ifd: bluetooth@0,0 {
+				compatible = "slim217,220";
+				reg = <0 0>;
+			};
+
+			btfm_pgd: bluetooth@1,0 {
+				compatible = "slim217,220";
+				reg = <1 0>;
+			};
+		};
+	};
+
+	btfmslim_codec: btfmslim-codec {
+		compatible = "qcom,btfmslim_slave";
+		qcom,slim-devices = <&btfm_pgd>, <&btfm_ifd>;
+	};
+};
+
+/* The crypto engine is not used by Linux here: keep its DMA unprobed */
+&cryptobam {
+	status = "disabled";
+};
+
+&crypto {
+	status = "disabled";
+};
+
+&kona_snd {
+	qcom,wcn-bt = <1>;
+};
+
+/* USB headphones: the ADSP reaches the buffers with its own stream ID */
+&soc {
+	usb-audio-offload {
+		compatible = "qcom,usb-audio-qmi-dev";
+		iommus = <&apps_smmu 0x180f 0x0>;
+		qcom,usb-audio-intr-num = <2>;
+	};
+};

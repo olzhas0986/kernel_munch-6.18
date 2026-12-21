@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+/*
+ * Xiaomi POCO F4 (munch), the part below the board: SoC, PMICs, memory map.
+ * sm8250-xiaomi-munch-overlay.dtso goes on top. An overlay can only add and
+ * replace, so everything that has to be removed is removed here.
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/arm/qcom,ids.h>
+#include "sm8250.dtsi"
+#include "pm8150.dtsi"
+#include "pm8150b.dtsi"
+#include "pm8150l.dtsi"
+
+/* These regions have another place or size on this device */
+/delete-node/ &adsp_mem;
+/delete-node/ &cdsp_secure_heap;
+/delete-node/ &slpi_mem;
+/delete-node/ &spss_mem;
+/delete-node/ &xbl_aop_mem;
+
+/* The 4.19 techpack brings its own bolero, swr-mstr and pinctrl-lpi nodes */
+/delete-node/ &wsamacro;
+/delete-node/ &swr0;
+/delete-node/ &vamacro;
+/delete-node/ &rxmacro;
+/delete-node/ &swr1;
+/delete-node/ &txmacro;
+/delete-node/ &swr2;
+/delete-node/ &lpass_tlmm;
+
+/ {
+	model = "Qualcomm SM8250 (munch base)";
+	compatible = "qcom,sm8250";
+
+	/* Required for the bootloader to select the SoC */
+	qcom,msm-id = <QCOM_ID_SM8250 0x20001>;
+	qcom,board-id = <0 0>;
+
+	aliases {
+		/* the vendor's batterysecret has the path of the fuel gauge */
+		/delete-property/ i2c16;
+		i2c4 = &i2c16;
+		serial0 = &uart6;
+		/* the number of the controller for the ADSP, see usb-audio-offload */
+		usb0 = &usb_1_dwc3;
+	};
+
+	reserved-memory {
+		/* Stock heap 22 references sdsp_region (phandle 0x161). */
+		sdsp_region {
+			compatible = "shared-dma-pool";
+			reusable;
+			alloc-ranges = <0 0x80000000 0 0x80000000>;
+			alignment = <0 0x400000>;
+			size = <0 0x800000>;
+		};
+
+		user_contig_mem: user_contig {
+			compatible = "shared-dma-pool";
+			reusable;
+			alloc-ranges = <0 0x80000000 0 0x80000000>;
+			alignment = <0 0x400000>;
+			size = <0 0x1000000>;
+		};
+
+		qsecom_ta_mem: qsecom_ta {
+			compatible = "shared-dma-pool";
+			reusable;
+			alloc-ranges = <0 0x80000000 0 0x80000000>;
+			alignment = <0 0x400000>;
+			size = <0 0x1000000>;
+		};
+
+		qsecom_mem: qsecom {
+			compatible = "shared-dma-pool";
+			reusable;
+			alloc-ranges = <0 0x80000000 0 0x80000000>;
+			alignment = <0 0x400000>;
+			size = <0 0x1400000>;
+		};
+
+		xbl_aop_mem: xbl-aop@80600000 {
+			reg = <0x0 0x80600000 0x0 0x260000>;
+			no-map;
+		};
+
+		slpi_mem: slpi@88c00000 {
+			reg = <0x0 0x88c00000 0x0 0x2f00000>;
+			no-map;
+		};
+
+		adsp_mem: adsp@8bb00000 {
+			reg = <0x0 0x8bb00000 0x0 0x2500000>;
+			no-map;
+		};
+
+		spss_mem: spss@8e000000 {
+			reg = <0x0 0x8e000000 0x0 0x100000>;
+			no-map;
+		};
+
+		cdsp_secure_heap: cdsp-secure-heap@8e100000 {
+			reg = <0x0 0x8e100000 0x0 0x4600000>;
+			no-map;
+		};
+
+		/*
+		 * The picture of the boot loader. The display driver looks for this
+		 * name, takes the running panel over, and gives the memory back.
+		 */
+		cont_splash_mem: cont_splash_region@9c000000 {
+			reg = <0x0 0x9c000000 0x0 0x2300000>;
+			label = "cont_splash_region";
+		};
+
+		ramoops@b0000000 {
+			compatible = "ramoops";
+			reg = <0x0 0xb0000000 0x0 0x400000>;
+			console-size = <0x200000>;
+			pmsg-size = <0x200000>;
+			no-map;
+		};
+	};
+};
+
+&adsp {
+	glink-edge {
+		/* downstream (4.19 techpack) APR owns apr_audio_svc */
+		/delete-node/ apr;
+		/delete-node/ fastrpc;
+	};
+};
+
+&cdsp {
+	glink-edge {
+		/delete-node/ fastrpc;
+	};
+};
+
+&slpi {
+	glink-edge {
+		/delete-node/ fastrpc;
+	};
+};
+
+/* The vendor driver has its own bindings, see munch-vidc.dtsi */
+&venus {
+	/delete-property/ power-domains;
+	/delete-property/ power-domain-names;
+	/delete-property/ operating-points-v2;
+	/delete-property/ iommus;
+	/delete-node/ opp-table;
+};

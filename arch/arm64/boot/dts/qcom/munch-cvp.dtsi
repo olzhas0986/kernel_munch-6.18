@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Munch CVP resources and IOVA windows from the Kona vendor DT. */
+&{/} {
+	reserved-memory {
+		cvp_cdsp_mem: cvp-cdsp-pool {
+			compatible = "shared-dma-pool";
+			reusable;
+			alloc-ranges = <0 0 0 0xffffffff>;
+			alignment = <0 0x400000>;
+			size = <0 0x400000>;
+		};
+
+		cvp_non_secure_cb_iova: cvp-non-secure-cb-iova {
+			iommu-addresses = <&cvp_non_secure_cb 0 0 0 0x4b000000>,
+					  <&cvp_non_secure_cb 0 0xdb000000 0 0x25000000>;
+		};
+
+		cvp_secure_nonpixel_cb_iova: cvp-secure-nonpixel-cb-iova {
+			iommu-addresses = <&cvp_secure_nonpixel_cb 0 0 0 0x1000000>,
+					  <&cvp_secure_nonpixel_cb 0 0x26800000 0 0xd9800000>;
+		};
+
+		cvp_secure_pixel_cb_iova: cvp-secure-pixel-cb-iova {
+			iommu-addresses = <&cvp_secure_pixel_cb 0 0 0 0x26800000>,
+					  <&cvp_secure_pixel_cb 0 0x4b000000 0 0xb5000000>;
+		};
+	};
+
+	cvp_gdsc: regulator-cvp {
+		compatible = "spectra,gdsc-regulator";
+		regulator-name = "cvp_gdsc";
+		power-domains = <&videocc MVS1C_GDSC>, <&rpmhpd RPMHPD_MMCX>,
+				<&rpmhpd RPMHPD_MX>;
+		required-opps = <0>, <&rpmhpd_opp_nom>, <&rpmhpd_opp_nom>;
+	};
+
+	cvp_core_gdsc: regulator-cvp-core {
+		compatible = "spectra,gdsc-regulator";
+		regulator-name = "cvp_core_gdsc";
+		qcom,support-hw-trigger;
+		power-domains = <&videocc MVS1_GDSC>;
+	};
+};
+
+&cdsp {
+	glink-edge {
+		cvp-rpmsg {
+			compatible = "qcom,msm-cvp-rpmsg";
+			qcom,glink-channels = "cvp-glink-apps-dsp";
+		};
+	};
+};
+
+&soc {
+	msm_cvp: qcom,cvp@ab00000 {
+		compatible = "qcom,msm-cvp", "qcom,kona-cvp";
+		#address-cells = <2>;
+		#size-cells = <2>;
+		memory-region = <&cvp_mem>;
+		firmware-name = "cvpss.mdt";
+		reg = <0 0xab00000 0 0x100000>;
+		interrupts = <GIC_SPI 234 IRQ_TYPE_LEVEL_HIGH>;
+		cache-slice-names = "cvp";
+		cvp-supply = <&cvp_gdsc>;
+		cvp-core-supply = <&cvp_core_gdsc>;
+		clock-names = "gcc_video_axi1", "cvp_clk", "core_clk";
+		clocks = <&gcc GCC_VIDEO_AXI1_CLK>,
+			 <&videocc VIDEO_CC_MVS1C_CLK>,
+			 <&videocc VIDEO_CC_MVS1_CLK>;
+		qcom,proxy-clock-names = "gcc_video_axi1", "cvp_clk", "core_clk";
+		qcom,clock-configs = <0x00 0x01 0x01>;
+		qcom,allowed-clock-rates = <0x10b07600 0x15d0b780 0x1a76e700>;
+		resets = <&gcc GCC_VIDEO_AXI1_CLK_ARES>,
+			 <&videocc VIDEO_CC_MVS1C_CLK_ARES>;
+		reset-names = "cvp_axi_reset", "cvp_core_reset";
+		qcom,reg-presets = <0xb0088 0x00>;
+		interconnects = <&gem_noc MASTER_AMPSS_M0 0 &config_noc SLAVE_VENUS_CFG 0>,
+				<&mmss_noc MASTER_VIDEO_PROC 0 &mc_virt SLAVE_EBI_CH0 0>;
+		interconnect-names = "cvp-cnoc", "cvp-ddr";
+
+		cvp_cnoc {
+			compatible = "qcom,msm-cvp,bus";
+			label = "cvp-cnoc";
+			qcom,bus-master = <0x01>;
+			qcom,bus-slave = <0x254>;
+			qcom,bus-governor = "performance";
+			qcom,bus-range-kbps = <0x3e8 0x3e8>;
+		};
+
+		cvp_bus_ddr {
+			compatible = "qcom,msm-cvp,bus";
+			label = "cvp-ddr";
+			qcom,bus-master = <0x8a>;
+			qcom,bus-slave = <0x200>;
+			qcom,bus-governor = "performance";
+			qcom,bus-range-kbps = <0x3e8 0x63af88>;
+		};
+
+		cvp_non_secure_cb: cvp-non-secure-cb {
+			memory-region = <&cvp_non_secure_cb_iova>;
+			compatible = "qcom,msm-cvp,context-bank";
+			label = "cvp_hlos";
+			iommus = <&apps_smmu 0x2120 0x400>;
+			buffer-types = <0xfff>;
+			qcom,iommu-dma-addr-pool = <0x4b000000 0x90000000>;
+			qcom,iommu-faults = "non-fatal", "stall-disable";
+		};
+
+		cvp_secure_nonpixel_cb: cvp-secure-nonpixel-cb {
+			memory-region = <&cvp_secure_nonpixel_cb_iova>;
+			compatible = "qcom,msm-cvp,context-bank";
+			label = "cvp_sec_nonpixel";
+			iommus = <&apps_smmu 0x2124 0x400>;
+			buffer-types = <0x741>;
+			qcom,iommu-dma-addr-pool = <0x1000000 0x25800000>;
+			qcom,iommu-vmid = <0x0b>;
+			qcom,iommu-faults = "non-fatal", "stall-disable";
+		};
+
+		cvp_secure_pixel_cb: cvp-secure-pixel-cb {
+			memory-region = <&cvp_secure_pixel_cb_iova>;
+			compatible = "qcom,msm-cvp,context-bank";
+			label = "cvp_sec_pixel";
+			iommus = <&apps_smmu 0x2123 0x400>;
+			buffer-types = <0x106>;
+			qcom,iommu-dma-addr-pool = <0x26800000 0x24800000>;
+			qcom,iommu-vmid = <0x0a>;
+			qcom,iommu-faults = "non-fatal", "stall-disable";
+		};
+
+		qcom,msm-cvp,mem_cdsp {
+			compatible = "qcom,msm-cvp,mem-cdsp";
+			memory-region = <&cvp_cdsp_mem>;
+		};
+	};
+};

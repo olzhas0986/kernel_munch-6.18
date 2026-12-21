@@ -1,0 +1,500 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * munch charging, as the msm-4.19 stock kernel describes it: the SMB5
+ * charger of PM8150B and the BQ27Z561 gauge, for the downstream drivers.
+ */
+
+#include <dt-bindings/iio/qcom,spmi-vadc.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+&{/} {
+	cp_qc30 {
+		compatible = "xiaomi,cp-qc30";
+		mi,qc3-bat-volt-max = <4480>;
+		mi,qc3-bat-curr-max = <3600>;
+		mi,qc3-bus-volt-max = <12000>;
+		mi,qc3-bus-curr-max = <2100>;
+		mi,qc3-battery-warm-th = <480>;
+		mi,cp-sec-enable;
+		mi,support-qc3p5-without-smb;
+	};
+
+	usbpd_pm {
+		compatible = "xiaomi,usbpd-pm";
+		mi,pd-bat-volt-max = <4480>;
+		mi,pd-bat-curr-max = <12400>;
+		mi,pd-bus-volt-max = <12000>;
+		mi,pd-bus-curr-max = <6200>;
+		mi,pd-non-ffc-bat-volt-max = <4450>;
+		mi,pd-bus-curr-compensate = <0>;
+		mi,step-charge-high-vol-curr-max = <4400>;
+		mi,cell-vol-high-threshold-mv = <4500>;
+		mi,cell-vol-max-threshold-mv = <4480>;
+		mi,pd-battery-warm-th = <480>;
+		mi,cp-sec-enable;
+	};
+
+	munch_batterydata: qcom,battery-data {
+		qcom,batt-id-range-pct = <15>;
+
+		qcom,psyche {
+			qcom,fastchg-current-ma = <12400>;
+			qcom,jeita-fcc-ranges = <(-100) 0 1000000
+						 1 50 2200000
+						 51 100 3080000
+						 101 150 5280000
+						 151 480 12400000
+						 481 580 2200000>;
+			qcom,jeita-fv-ranges = <(-100) 0 4450000
+						1 50 4450000
+						51 100 4450000
+						101 150 4450000
+						151 480 4480000
+						481 580 4100000>;
+			qcom,step-chg-ranges = <3000000 3349000 1000000
+						3350000 4200000 12400000
+						4201000 4300000 8220000
+						4301000 4400000 6900000
+						4401000 4480000 5580000>;
+			qcom,cold-step-chg-ranges = <3000000 4199000 1000000
+						     4200000 4450000 660000>;
+			qcom,jeita-too-hot = <580>;
+			qcom,jeita-too-cold = <(-100)>;
+			qcom,jeita-warm-th = <480>;
+			qcom,jeita-cool-th = <150>;
+			qcom,ocv-based-step-chg;
+			qcom,taper-fcc;
+			qcom,use-bq-pump;
+			qcom,use-ext-gauge;
+			qcom,max-voltage-uv = <4490000>;
+			qcom,batt-id-kohm = <100>;
+			qcom,battery-type = "L10A_profile";
+		};
+	};
+};
+
+&spmi_bus {
+	pmic@2 {
+		pm8150b_revid: qcom,revid@100 {
+			compatible = "qcom,qpnp-revid";
+			reg = <0x100 0x100>;
+		};
+
+		pm8150b_smb5: qcom,qpnp-smb5 {
+			compatible = "qcom,qpnp-smb5";
+			#address-cells = <1>;
+			#size-cells = <1>;
+			#cooling-cells = <2>;
+			qcom,pmic-revid = <&pm8150b_revid>;
+			qcom,thermal-mitigation = <3000000 2800000 2600000 2400000
+						   2200000 2100000 2000000 1800000
+						   1600000 1500000 1400000 1200000
+						   1000000 900000 800000 500000>;
+			qcom,chg-term-src = <1>;
+			qcom,charger-temp-max = <800>;
+			qcom,smb-temp-max = <800>;
+			qcom,sec-charger-config = <0>;
+			io-channels = <&pm8150b_adc ADC5_USB_IN_V_16>,
+				      <&pm8150b_adc ADC5_MID_CHG_DIV6>,
+				      <&pm8150b_adc ADC5_USB_IN_I>,
+				      <&pm8150b_adc ADC5_SBUx>,
+				      <&pm8150b_adc ADC5_VPH_PWR>,
+				      <&pm8150b_adc ADC5_AMUX_THM3_100K_PU>,
+				      <&pm8150b_adc ADC5_CHG_TEMP>;
+			io-channel-names = "usb_in_voltage", "mid_voltage",
+					   "usb_in_current", "sbux_res",
+					   "vph_voltage", "conn_temp",
+					   "chg_temp";
+			qcom,battery-data = <&munch_batterydata>;
+			qcom,usbpd-phandle = <&pm8150b_pdphy>;
+			mi,usb-role-switch = <&usb_1_dwc3>;
+			dpdm-supply = <&usb_1_hsphy>;
+			qcom,wd-bark-time-secs = <16>;
+			qcom,smb-internal-pull-kohm = <0>;
+			qcom,usb-icl-ua = <6200000>;
+			qcom,fcc-max-ua = <12400000>;
+			qcom,fv-max-uv = <4480000>;
+			qcom,non-fcc-fv-max-uv = <4450000>;
+			qcom,dc-icl-ua = <1000000>;
+			qcom,auto-recharge-vbat-mv = <4380000>;
+			qcom,chg-term-current-ma = <(-200)>;
+			qcom,step-charging-enable;
+			qcom,sw-jeita-enable;
+			qcom,chg-warm-th = <480>;
+			qcom,chg-cool-th = <150>;
+			mi,support-ffc;
+			qcom,lpd-disable;
+			mi,use-bq-pump;
+			qcom,support-ext-fg;
+			mi,support-qc3p5-without-smb;
+			qcom,disable-suspend-on-collapse;
+			qcom,distinguish-qc-class-ab;
+			qcom,support-conn-therm;
+			vbus-disable-gpio = <&tlmm 46 GPIO_ACTIVE_HIGH>;
+			pinctrl-names = "default", "vbus_disable_active",
+					"vbus_disable_suspend";
+			pinctrl-0 = <&usb_vbus_suspend>;
+			pinctrl-1 = <&usb_vbus_active>;
+			pinctrl-2 = <&usb_vbus_suspend>;
+			qcom,thermal-mitigation-icl = <2800000 2700000 2600000 2400000
+						       2200000 2100000 2000000 1800000
+						       1600000 1500000 1400000 1300000
+						       1200000 1100000 950000 750000>;
+			qcom,thermal-mitigation-dcp = <1800000 1800000 1800000 1800000
+						       1800000 1800000 1800000 1800000
+						       1800000 1700000 1600000 1400000
+						       1200000 1100000 1100000 1000000>;
+			qcom,thermal-mitigation-qc2 = <1500000 1500000 1500000 1500000
+						       1450000 1400000 1350000 1300000
+						       1150000 1100000 1000000 900000
+						       850000 750000 650000 500000>;
+			qcom,thermal-fcc-qc3-normal = <3200000 3000000 2800000 2600000
+						       2500000 2400000 2300000 2200000
+						       2100000 1800000 1600000 1400000
+						       1200000 1000000 750000 750000>;
+			qcom,thermal-fcc-qc3-cp = <4800000 4600000 4400000 4200000
+						   4000000 3800000 3600000 3400000
+						   3000000 2600000 2400000 2200000
+						   2000000 1300000 1000000 700000>;
+			qcom,thermal-fcc-qc3-classb-cp = <5100000 4700000 4300000 4000000
+							  3600000 3500000 3400000 3400000
+							  3400000 3200000 2500000 2200000
+							  2000000 1300000 1000000 700000>;
+			qcom,thermal-mitigation-pd-base = <3000000 2800000 2600000 2400000
+							   2200000 2000000 1800000 1600000
+							   1600000 1400000 1200000 1100000
+							   1050000 1000000 950000 500000>;
+			qcom,thermal-fcc-pps-bq = <12400000 10000000 8800000 8000000
+						   7000000 6000000 5600000 5000000
+						   4100000 3500000 3000000 2400000
+						   2000000 1500000 1000000 500000>;
+
+			qcom,chgr@1000 {
+				reg = <0x1000 0x100>;
+				interrupts = <0x2 0x10 0x0 IRQ_TYPE_EDGE_RISING>,
+					     <0x2 0x10 0x1 IRQ_TYPE_EDGE_RISING>,
+					     <0x2 0x10 0x2 IRQ_TYPE_EDGE_RISING>,
+					     <0x2 0x10 0x3 IRQ_TYPE_EDGE_RISING>,
+					     <0x2 0x10 0x4 IRQ_TYPE_EDGE_RISING>,
+					     <0x2 0x10 0x6 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x10 0x7 IRQ_TYPE_EDGE_BOTH>;
+				interrupt-names = "chgr-error", "chg-state-change",
+						  "step-chg-state-change",
+						  "step-chg-soc-update-fail",
+						  "step-chg-soc-update-req",
+						  "vph-alarm", "vph-drop-prechg";
+			};
+
+			qcom,dcdc@1100 {
+				reg = <0x1100 0x100>;
+				interrupts = <0x2 0x11 0x0 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x11 0x1 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x11 0x2 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x11 0x4 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x11 0x5 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x11 0x6 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x11 0x7 IRQ_TYPE_EDGE_BOTH>;
+				interrupt-names = "otg-fail", "otg-oc-disable-sw",
+						  "otg-oc-hiccup", "high-duty-cycle",
+						  "input-current-limiting",
+						  "concurrent-mode-disable",
+						  "switcher-power-ok";
+			};
+
+			qcom,batif@1200 {
+				reg = <0x1200 0x100>;
+				interrupts = <0x2 0x12 0x0 IRQ_TYPE_EDGE_RISING>,
+					     <0x2 0x12 0x2 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x12 0x3 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x12 0x4 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x12 0x5 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x12 0x6 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x12 0x7 IRQ_TYPE_EDGE_BOTH>;
+				interrupt-names = "bat-temp", "bat-ov", "bat-low",
+						  "bat-therm-or-id-missing",
+						  "bat-terminal-missing",
+						  "buck-oc", "vph-ov";
+			};
+
+			qcom,usb@1300 {
+				reg = <0x1300 0x100>;
+				interrupts = <0x2 0x13 0x0 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x13 0x1 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x13 0x2 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x13 0x3 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x13 0x4 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x13 0x5 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x13 0x6 IRQ_TYPE_EDGE_RISING>,
+					     <0x2 0x13 0x7 IRQ_TYPE_EDGE_RISING>;
+				interrupt-names = "usbin-collapse", "usbin-vashdn",
+						  "usbin-uv", "usbin-ov",
+						  "usbin-plugin", "usbin-revi-change",
+						  "usbin-src-change", "usbin-icl-change";
+			};
+
+			qcom,dc@1400 {
+				reg = <0x1400 0x100>;
+				interrupts = <0x2 0x14 0x1 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x14 0x2 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x14 0x3 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x14 0x4 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x14 0x5 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x14 0x6 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x14 0x7 IRQ_TYPE_EDGE_BOTH>;
+				interrupt-names = "dcin-vashdn", "dcin-uv", "dcin-ov",
+						  "dcin-plugin", "dcin-revi",
+						  "dcin-pon", "dcin-en";
+			};
+
+			qcom,typec@1500 {
+				reg = <0x1500 0x100>;
+				interrupts = <0x2 0x15 0x0 IRQ_TYPE_EDGE_RISING>,
+					     <0x2 0x15 0x1 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x15 0x2 IRQ_TYPE_EDGE_RISING>,
+					     <0x2 0x15 0x3 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x15 0x4 IRQ_TYPE_EDGE_RISING>,
+					     <0x2 0x15 0x5 IRQ_TYPE_EDGE_RISING>,
+					     <0x2 0x15 0x6 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x15 0x7 IRQ_TYPE_EDGE_RISING>;
+				interrupt-names = "typec-or-rid-detect-change",
+						  "typec-vpd-detect",
+						  "typec-cc-state-change",
+						  "typec-vconn-oc",
+						  "typec-vbus-change",
+						  "typec-attach-detach",
+						  "typec-legacy-cable-detect",
+						  "typec-try-snk-src-detect";
+			};
+
+			qcom,misc@1600 {
+				reg = <0x1600 0x100>;
+				interrupts = <0x2 0x16 0x0 IRQ_TYPE_EDGE_RISING>,
+					     <0x2 0x16 0x1 IRQ_TYPE_EDGE_RISING>,
+					     <0x2 0x16 0x2 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x16 0x3 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x16 0x4 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x16 0x6 IRQ_TYPE_EDGE_BOTH>,
+					     <0x2 0x16 0x7 IRQ_TYPE_EDGE_BOTH>;
+				interrupt-names = "wdog-snarl", "wdog-bark",
+						  "aicl-fail", "aicl-done",
+						  "smb-en", "temp-change",
+						  "temp-change-smb";
+			};
+
+			smb5_vconn: qcom,smb5-vconn {
+				regulator-name = "smb5-vconn";
+			};
+
+			smb5_vbus: qcom,smb5-vbus {
+				regulator-name = "smb5-vbus";
+			};
+		};
+
+		pm8150b_pdphy: qcom,usb-pdphy@1700 {
+			compatible = "qcom,qpnp-pdphy";
+			reg = <0x1700 0x100>;
+			interrupts = <0x2 0x17 0x0 IRQ_TYPE_EDGE_RISING>,
+				     <0x2 0x17 0x1 IRQ_TYPE_EDGE_RISING>,
+				     <0x2 0x17 0x2 IRQ_TYPE_EDGE_RISING>,
+				     <0x2 0x17 0x3 IRQ_TYPE_EDGE_RISING>,
+				     <0x2 0x17 0x4 IRQ_TYPE_EDGE_RISING>,
+				     <0x2 0x17 0x5 IRQ_TYPE_EDGE_RISING>,
+				     <0x2 0x17 0x6 IRQ_TYPE_EDGE_RISING>,
+				     <0x2 0x17 0x7 IRQ_TYPE_EDGE_RISING>;
+			interrupt-names = "sig-tx", "sig-rx", "msg-tx", "msg-rx",
+					  "msg-tx-failed", "msg-tx-discarded",
+					  "msg-rx-discarded", "fr-swap";
+			qcom,default-sink-caps = <5000 3000 9000 3000 12000 2250>;
+			vdd-pdphy-supply = <&vreg_l2a_3p1>;
+			vbus-supply = <&smb5_vbus>;
+			vconn-supply = <&smb5_vconn>;
+			mi,non-qcom-pps-ctrl;
+		};
+	};
+};
+
+&pm8150b_adc {
+	channel@7 {
+		reg = <ADC5_USB_IN_I>;
+		qcom,pre-scaling = <1 1>;
+		label = "usb_in_i_uv";
+	};
+
+	channel@8 {
+		reg = <ADC5_USB_IN_V_16>;
+		qcom,pre-scaling = <1 16>;
+		label = "usb_in_v_div_16";
+	};
+
+	channel@1e {
+		reg = <ADC5_MID_CHG_DIV6>;
+		qcom,pre-scaling = <1 6>;
+		label = "chg_mid";
+	};
+
+	channel@83 {
+		reg = <ADC5_VPH_PWR>;
+		qcom,pre-scaling = <1 3>;
+		label = "vph_pwr";
+	};
+
+	channel@99 {
+		reg = <ADC5_SBUx>;
+		qcom,pre-scaling = <1 3>;
+		label = "chg_sbux";
+	};
+};
+
+&tlmm {
+	usb_vbus_active: usb-vbus-active-state {
+		pins = "gpio46";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+		output-high;
+	};
+
+	usb_vbus_suspend: usb-vbus-suspend-state {
+		pins = "gpio46";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+		output-low;
+	};
+};
+
+&tlmm {
+	bq2597x_master_int: bq2597x-master-int-state {
+		pins = "gpio68";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+		input-enable;
+	};
+};
+
+/* master charge pump: one of the two is fitted */
+&i2c15 {
+	bq25970-master@66 {
+		compatible = "ti,bq2597x-master";
+		reg = <0x66>;
+		interrupts-extended = <&tlmm 68 IRQ_TYPE_EDGE_FALLING>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&bq2597x_master_int>;
+		ti,bq2597x,bat-ovp-alarm-disable;
+		ti,bq2597x,bat-ocp-disable;
+		ti,bq2597x,bat-ocp-alarm-disable;
+		ti,bq2597x,bat-ucp-alarm-disable;
+		ti,bq2597x,bat-ucp-disable;
+		ti,bq2597x,bat-therm-disable;
+		ti,bq2597x,bus-therm-disable;
+		ti,bq2597x,die-therm-disable;
+		ti,bq2597x,bat-ovp-threshold = <4550>;
+		ti,bq2597x,bat-ovp-alarm-threshold = <4525>;
+		ti,bq2597x,bus-ovp-threshold = <12000>;
+		ti,bq2597x,bus-ovp-alarm-threshold = <11000>;
+		ti,bq2597x,bus-ocp-threshold = <3750>;
+		ti,bq2597x,bus-ocp-alarm-threshold = <3500>;
+		ti,bq2597x,bat-therm-threshold = <21>;
+		ti,bq2597x,bus-therm-threshold = <21>;
+		ti,bq2597x,die-therm-threshold = <145>;
+		ti,bq2597x,ac-ovp-threshold = <14>;
+		sc8551,ac-ovp-threshold = <14>;
+	};
+
+	ln8000@51 {
+		compatible = "lionsemi,ln8000-master";
+		reg = <0x51>;
+		pinctrl-names = "bq2597x_master_irq";
+		pinctrl-0 = <&bq2597x_master_int>;
+		charger_name = "tertiary_chg";
+		interrupts-extended = <&tlmm 68 IRQ_TYPE_EDGE_FALLING>;
+		ln8000_charger,standalone-mode-master;
+		ln8000_charger,bat-ovp-threshold = <4710>;
+		ln8000_charger,bat-ovp-alarm-threshold = <4675>;
+		ln8000_charger,bus-ovp-threshold = <13000>;
+		ln8000_charger,bus-ovp-alarm-threshold = <11000>;
+		ln8000_charger,bus-ocp-threshold = <3750>;
+		ln8000_charger,bus-ocp-alarm-threshold = <3500>;
+		ln8000_charger,ntc-alarm-cfg = <226>;
+		ln8000_charger,tdie-prot-disable;
+		ln8000_charger,tbus-mon-disable;
+		ln8000_charger,tbat-mon-disable;
+		ln8000_charger,iin-ocp-disable;
+		ln8000_charger,iin-reg-disable;
+		ln8000_charger,tdie-reg-disable;
+		ln8000_charger,vbat-reg-disable;
+	};
+};
+
+&qupv3_id_1 {
+	status = "okay";
+};
+
+/* slave charge pump */
+&i2c11 {
+	clock-frequency = <400000>;
+	status = "okay";
+
+	bq25970-slave@66 {
+		compatible = "ti,bq2597x-slave";
+		reg = <0x66>;
+		ti,bq2597x,bat-ovp-alarm-disable;
+		ti,bq2597x,bat-ocp-disable;
+		ti,bq2597x,bat-ocp-alarm-disable;
+		ti,bq2597x,bat-ucp-alarm-disable;
+		ti,bq2597x,bat-ucp-disable;
+		ti,bq2597x,bat-therm-disable;
+		ti,bq2597x,bus-therm-disable;
+		ti,bq2597x,die-therm-disable;
+		ti,bq2597x,bat-ovp-threshold = <4550>;
+		ti,bq2597x,bat-ovp-alarm-threshold = <4525>;
+		ti,bq2597x,bus-ovp-threshold = <12000>;
+		ti,bq2597x,bus-ovp-alarm-threshold = <11000>;
+		ti,bq2597x,bus-ocp-threshold = <3500>;
+		ti,bq2597x,bus-ocp-alarm-threshold = <3000>;
+		ti,bq2597x,bat-therm-threshold = <21>;
+		ti,bq2597x,bus-therm-threshold = <21>;
+		ti,bq2597x,die-therm-threshold = <125>;
+		ti,bq2597x,ac-ovp-threshold = <14>;
+		sc8551,ac-ovp-threshold = <13>;
+	};
+
+	ln8000-secondary@51 {
+		compatible = "lionsemi,ln8000-slave";
+		reg = <0x51>;
+		charger_name = "quaternary_chg";
+		interrupts-extended = <&tlmm 64 IRQ_TYPE_EDGE_FALLING>;
+		ln8000_charger,standalone-mode-slave;
+		ln8000_charger,bat-ovp-threshold = <4710>;
+		ln8000_charger,bat-ovp-alarm-threshold = <4675>;
+		ln8000_charger,bus-ovp-threshold = <13000>;
+		ln8000_charger,bus-ovp-alarm-threshold = <11000>;
+		ln8000_charger,bus-ocp-threshold = <3750>;
+		ln8000_charger,bus-ocp-alarm-threshold = <3500>;
+		ln8000_charger,ntc-alarm-cfg = <226>;
+		ln8000_charger,tdie-prot-disable;
+		ln8000_charger,tbus-mon-disable;
+		ln8000_charger,tbat-mon-disable;
+		ln8000_charger,iin-ocp-disable;
+		ln8000_charger,iin-reg-disable;
+		ln8000_charger,tdie-reg-disable;
+		ln8000_charger,vbat-reg-disable;
+	};
+};
+
+&i2c16 {
+	status = "okay";
+
+	bq27z561@55 {
+		compatible = "ti,bq27z561";
+		reg = <0x55>;
+		bq,ignore-digest-debug;
+		bq,charge-full-design = <4500000>;
+		bq,recharge-voltage = <4380>;
+		bq,shutdown-delay-enable;
+		bq,soc_decimal_rate = <0 38 10 35 20 33 30 33 40 33
+				       50 33 60 33 70 30 80 25 90 20 95 10>;
+		bq,cold_thermal_seq = <1 0 100 1700 2 (-300) 0 1000>;
+	};
+};
