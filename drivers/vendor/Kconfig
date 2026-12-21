@@ -113,6 +113,16 @@ config ASHMEM_C
 	  without a Rust toolchain, where the Rust ASHMEM driver cannot be built.
 	  Provides /dev/ashmem with the same ioctl ABI.
 
+config MSM_VIDC_V4L2
+	bool "Qualcomm Kona downstream Venus V4L2 codec"
+	depends on VIDEO_DEV && QCOM_SCM && QCOM_MDT_LOADER
+	depends on DMABUF_HEAPS_SYSTEM && !VIDEO_QCOM_VENUS
+	depends on QCOM_KGSL || QCOM_SDE_DISPLAY
+	select VIDEOBUF2_V4L2
+	select VIDEOBUF2_DMA_SG
+	help
+	  Expose the legacy Qualcomm Codec2 ABI on video32 and video33.
+	  Kona uses external CVP and boots Venus firmware through PAS.
 
 
 endmenu

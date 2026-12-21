@@ -16,6 +16,7 @@
 
 #include <linux/compat.h>
 #include <linux/module.h>
+#include <linux/of.h>
 #include <linux/videodev2.h>
 #include <linux/v4l2-subdev.h>
 #include <media/v4l2-dev.h>
@@ -332,9 +333,21 @@ struct v4l2_buffer32_time32 {
 };
 #endif
 
+/*
+ * The 32-bit Kona Codec2 service exchanges DMA-BUF fds, offsets and
+ * frame tags in plane.reserved[] with the 4.19 msm_vidc ABI.
+ */
+static bool vidc_plane_metadata(struct file *file)
+{
+	struct device *parent = video_devdata(file)->dev_parent;
+
+	return IS_ENABLED(CONFIG_MSM_VIDC_V4L2) && parent &&
+		of_device_is_compatible(parent->of_node, "qcom,msm-vidc");
+}
+
 static int get_v4l2_plane32(struct v4l2_plane *p64,
 			    struct v4l2_plane32 __user *p32,
-			    enum v4l2_memory memory)
+			    enum v4l2_memory memory, bool metadata)
 {
 	struct v4l2_plane32 plane32;
 	typeof(p64->m) m = {};
@@ -362,13 +375,15 @@ static int get_v4l2_plane32(struct v4l2_plane *p64,
 		.m		= m,
 		.data_offset	= plane32.data_offset,
 	};
+	if (metadata)
+		memcpy(p64->reserved, plane32.reserved, sizeof(p64->reserved));
 
 	return 0;
 }
 
 static int put_v4l2_plane32(struct v4l2_plane *p64,
 			    struct v4l2_plane32 __user *p32,
-			    enum v4l2_memory memory)
+			    enum v4l2_memory memory, bool metadata)
 {
 	struct v4l2_plane32 plane32;
 
@@ -391,6 +406,9 @@ static int put_v4l2_plane32(struct v4l2_plane *p64,
 		plane32.m.fd = p64->m.fd;
 		break;
 	}
+
+	if (metadata)
+		memcpy(plane32.reserved, p64->reserved, sizeof(plane32.reserved));
 
 	if (copy_to_user(p32, &plane32, sizeof(plane32)))
 		return -EFAULT;
@@ -1048,13 +1066,14 @@ int v4l2_compat_get_array_args(struct file *file, void *mbuf,
 		struct v4l2_plane32 __user *p32 = user_ptr;
 
 		if (V4L2_TYPE_IS_MULTIPLANAR(b64->type)) {
+			bool metadata = vidc_plane_metadata(file);
 			u32 num_planes = b64->length;
 
 			if (num_planes == 0)
 				return 0;
 
 			while (num_planes--) {
-				err = get_v4l2_plane32(p64, p32, b64->memory);
+				err = get_v4l2_plane32(p64, p32, b64->memory, metadata);
 				if (err)
 					return err;
 				++p64;
@@ -1118,13 +1137,14 @@ int v4l2_compat_put_array_args(struct file *file, void __user *user_ptr,
 		struct v4l2_plane32 __user *p32 = user_ptr;
 
 		if (V4L2_TYPE_IS_MULTIPLANAR(b64->type)) {
+			bool metadata = vidc_plane_metadata(file);
 			u32 num_planes = b64->length;
 
 			if (num_planes == 0)
 				return 0;
 
 			while (num_planes--) {
-				err = put_v4l2_plane32(p64, p32, b64->memory);
+				err = put_v4l2_plane32(p64, p32, b64->memory, metadata);
 				if (err)
 					return err;
 				++p64;

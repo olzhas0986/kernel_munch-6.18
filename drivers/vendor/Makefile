@@ -19,3 +19,4 @@ obj-$(CONFIG_MSM_RUN_QUEUE_STATS)		+= soc/rq_stats.o
 obj-$(CONFIG_ASHMEM_C)				+= ashmem/ashmem-legacy.o
 obj-$(CONFIG_MUNCH_AUDIO)			+= techpack/audio/
 obj-$(CONFIG_MUNCH_CAMERA)			+= techpack/camera/
+obj-$(CONFIG_MSM_VIDC_V4L2) += video/
