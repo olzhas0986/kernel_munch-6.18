@@ -385,6 +385,9 @@ struct arm_smmu_domain {
 	struct mutex			init_mutex; /* Protects smmu pointer */
 	spinlock_t			cb_lock; /* Serialises ATS1* ops and TLB syncs */
 	struct iommu_domain		domain;
+#if IS_ENABLED(CONFIG_MSM_CVP_V4L2) || IS_ENABLED(CONFIG_MSM_VIDC_V4L2)
+	struct cvp_pt_pool *cvp_pt;
+#endif
 };
 
 struct arm_smmu_master_cfg {

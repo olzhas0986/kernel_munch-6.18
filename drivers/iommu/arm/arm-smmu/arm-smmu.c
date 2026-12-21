@@ -36,6 +36,7 @@
 #include <linux/slab.h>
 #include <linux/string_choices.h>
 
+#include <linux/firmware/qcom/qcom_scm.h>
 #include <linux/fsl/mc.h>
 
 #include "arm-smmu.h"
@@ -672,6 +673,114 @@ static int arm_smmu_alloc_context_bank(struct arm_smmu_domain *smmu_domain,
 	return __arm_smmu_alloc_bitmap(smmu->context_map, start, smmu->num_context_banks);
 }
 
+#if IS_ENABLED(CONFIG_MSM_CVP_V4L2) || IS_ENABLED(CONFIG_MSM_VIDC_V4L2)
+/*
+ * Kona's CP_PIXEL and CP_NON_PIXEL walkers need read access to their
+ * respective translation tables. Reserve the tables before attachment
+ * since an LPAE map can allocate from atomic context and SCM sleeps.
+ * Each secure CVP or Venus bank gets its own pool, never shared across VMIDs.
+ */
+#define CVP_PT_ORDER 5
+#define CVP_PT_BYTES (PAGE_SIZE << CVP_PT_ORDER)
+#define CVP_PT_HLOS 3
+#define CVP_PT_PIXEL 10
+#define CVP_PT_NONPIXEL 11
+
+struct cvp_pt_pool {
+	void *base;
+	unsigned long used;
+	u64 owners;
+};
+
+static void *cvp_pt_alloc(void *cookie, size_t size, gfp_t gfp)
+{
+	struct arm_smmu_domain *d = cookie;
+	struct cvp_pt_pool *p = d->cvp_pt;
+	unsigned int i;
+
+	if (size > PAGE_SIZE)
+		return NULL;
+	for (i = 0; i < BIT(CVP_PT_ORDER); i++)
+		if (!test_and_set_bit_lock(i, &p->used))
+			return memset(p->base + i * PAGE_SIZE, 0, PAGE_SIZE);
+	return NULL;
+}
+
+static void cvp_pt_free(void *cookie, void *pages, size_t size)
+{
+	struct arm_smmu_domain *d = cookie;
+	struct cvp_pt_pool *p = d->cvp_pt;
+
+	clear_bit_unlock((pages - p->base) >> PAGE_SHIFT, &p->used);
+}
+
+static void cvp_pt_destroy(struct arm_smmu_domain *d)
+{
+	struct cvp_pt_pool *p = d->cvp_pt;
+	const struct qcom_scm_vmperm hlos = {
+		.vmid = CVP_PT_HLOS, .perm = QCOM_SCM_PERM_RWX,
+	};
+	int ret;
+
+	if (!p)
+		return;
+	d->cvp_pt = NULL;
+	ret = qcom_scm_assign_mem(virt_to_phys(p->base), CVP_PT_BYTES,
+				   &p->owners, &hlos, 1);
+	if (ret)
+		pr_err("CVP table reclaim failed (%d), retaining pages\n", ret);
+	else
+		free_pages((unsigned long)p->base, CVP_PT_ORDER);
+	kfree(p);
+}
+
+static int cvp_pt_init(struct arm_smmu_domain *d, struct io_pgtable_cfg *cfg,
+		       struct device *dev, enum io_pgtable_fmt fmt)
+{
+	struct qcom_scm_vmperm perms[] = {
+		{ .vmid = CVP_PT_HLOS, .perm = QCOM_SCM_PERM_RW },
+		{ .perm = QCOM_SCM_PERM_READ },
+	};
+	struct cvp_pt_pool *p;
+	u32 vmid;
+	int ret;
+
+	if ((!of_device_is_compatible(dev->of_node, "qcom,msm-cvp,context-bank") &&
+	     !of_device_is_compatible(dev->of_node, "qcom,msm-vidc,context-bank")) ||
+	    of_property_read_u32(dev->of_node, "qcom,iommu-vmid", &vmid) ||
+	    (vmid != CVP_PT_NONPIXEL && vmid != CVP_PT_PIXEL))
+		return 0;
+	if (fmt != ARM_64_LPAE_S1 || cfg->alloc || cfg->free)
+		return -EOPNOTSUPP;
+	if (!qcom_scm_is_available())
+		return -EPROBE_DEFER;
+
+	p = kzalloc(sizeof(*p), GFP_KERNEL);
+	if (!p)
+		return -ENOMEM;
+	p->base = (void *)__get_free_pages(GFP_KERNEL | __GFP_ZERO, CVP_PT_ORDER);
+	if (!p->base) {
+		kfree(p);
+		return -ENOMEM;
+	}
+	perms[1].vmid = vmid;
+	p->owners = BIT_ULL(CVP_PT_HLOS);
+	ret = qcom_scm_assign_mem(virt_to_phys(p->base), CVP_PT_BYTES,
+				   &p->owners, perms, ARRAY_SIZE(perms));
+	if (ret) {
+		free_pages((unsigned long)p->base, CVP_PT_ORDER);
+		kfree(p);
+		return dev_err_probe(dev, ret, "CVP table assignment failed\n");
+	}
+	d->cvp_pt = p;
+	cfg->alloc = cvp_pt_alloc;
+	cfg->free = cvp_pt_free;
+	dev_dbg(dev, "CVP page tables shared read-only, VMID=%u CB=%u\n",
+		 vmid, d->cfg.cbndx);
+	return 0;
+}
+#endif
+
 static int arm_smmu_init_domain_context(struct arm_smmu_domain *smmu_domain,
 					struct arm_smmu_device *smmu,
 					struct device *dev)
@@ -822,6 +931,11 @@ static int arm_smmu_init_domain_context(struct arm_smmu_domain *smmu_domain,
 	if (smmu_domain->pgtbl_quirks)
 		pgtbl_cfg.quirks |= smmu_domain->pgtbl_quirks;
 
+#if IS_ENABLED(CONFIG_MSM_CVP_V4L2) || IS_ENABLED(CONFIG_MSM_VIDC_V4L2)
+	ret = cvp_pt_init(smmu_domain, &pgtbl_cfg, dev, fmt);
+	if (ret)
+		goto out_clear_smmu;
+#endif
 	pgtbl_ops = alloc_io_pgtable_ops(fmt, &pgtbl_cfg, smmu_domain);
 	if (!pgtbl_ops) {
 		ret = -ENOMEM;
@@ -878,6 +992,9 @@ static int arm_smmu_init_domain_context(struct arm_smmu_domain *smmu_domain,
 	return 0;
 
 out_clear_smmu:
+#if IS_ENABLED(CONFIG_MSM_CVP_V4L2) || IS_ENABLED(CONFIG_MSM_VIDC_V4L2)
+	cvp_pt_destroy(smmu_domain);
+#endif
 	__arm_smmu_free_bitmap(smmu->context_map, cfg->cbndx);
 	smmu_domain->smmu = NULL;
 out_unlock:
@@ -911,6 +1028,9 @@ static void arm_smmu_destroy_domain_context(struct arm_smmu_domain *smmu_domain)
 	}
 
 	free_io_pgtable_ops(smmu_domain->pgtbl_ops);
+#if IS_ENABLED(CONFIG_MSM_CVP_V4L2) || IS_ENABLED(CONFIG_MSM_VIDC_V4L2)
+	cvp_pt_destroy(smmu_domain);
+#endif
 	__arm_smmu_free_bitmap(smmu->context_map, cfg->cbndx);
 
 	arm_smmu_rpm_put(smmu);
