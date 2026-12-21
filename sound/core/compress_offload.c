@@ -1360,6 +1360,19 @@ static long snd_compr_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 		return snd_compr_drain(stream);
 	case SNDRV_COMPRESS_PARTIAL_DRAIN:
 		return snd_compr_partial_drain(stream);
+	case SNDRV_COMPRESS_SET_NEXT_TRACK_PARAM: {
+		union snd_codec_options *opts;
+		int ret;
+
+		if (!stream->ops->set_next_track_param)
+			return -ENOTTY;
+		opts = memdup_user((void __user *)arg, sizeof(*opts));
+		if (IS_ERR(opts))
+			return PTR_ERR(opts);
+		ret = stream->ops->set_next_track_param(stream, opts);
+		kfree(opts);
+		return ret;
+	}
 	case SNDRV_COMPRESS_NEXT_TRACK:
 		return snd_compr_next_track(stream);
 	}

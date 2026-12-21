@@ -610,6 +610,7 @@ struct snd_soc_pcm_stream {
 	unsigned int channels_min;	/* min channels */
 	unsigned int channels_max;	/* max channels */
 	unsigned int sig_bits;		/* number of bits of content */
+	const char *aif_name;		/* munch: legacy DAPM AIF widget name */
 };
 
 /* SoC audio ops */
@@ -804,8 +805,26 @@ struct snd_soc_dai_link {
 	struct snd_soc_dobj dobj; /* For topology */
 #endif
 
+	/* munch: legacy (4.19 downstream) description, converted at bind */
+	const char *cpu_name;
+	struct device_node *cpu_of_node;
+	const char *cpu_dai_name;
+	const char *codec_name;
+	struct device_node *codec_of_node;
+	const char *codec_dai_name;
+	const char *platform_name;
+	struct device_node *platform_of_node;
+	unsigned int dpcm_playback:1;
+	unsigned int dpcm_capture:1;
+	unsigned int dynamic_be:1;
+	unsigned int no_host_mode:2;
+	unsigned int legacy_converted:1;
+
 	ANDROID_KABI_RESERVE(1);
 };
+
+#define SND_SOC_DAI_LINK_NO_HOST	0x1
+#define SND_SOC_DAI_LINK_OPT_HOST	0x2
 
 static inline int snd_soc_link_num_ch_map(const struct snd_soc_dai_link *link)
 {

@@ -503,6 +503,26 @@ static int soc_compr_get_metadata(struct snd_compr_stream *cstream,
 	return snd_soc_component_compr_get_metadata(cstream, metadata);
 }
 
+/* munch: 4.19 vendor gapless extension, forwarded to legacy compr_ops */
+static int soc_compr_set_next_track_param(struct snd_compr_stream *cstream,
+					  union snd_codec_options *codec_options)
+{
+	struct snd_soc_pcm_runtime *rtd = cstream->private_data;
+	struct snd_soc_component *component;
+	int i, ret;
+
+	for_each_rtd_components(rtd, i, component) {
+		if (!component->driver->compr_ops ||
+		    !component->driver->compr_ops->set_next_track_param)
+			continue;
+		ret = component->driver->compr_ops->set_next_track_param(
+				cstream, codec_options);
+		if (ret < 0)
+			return ret;
+	}
+	return 0;
+}
+
 /* ASoC Compress operations */
 static struct snd_compr_ops soc_compr_ops = {
 	.open		= soc_compr_open,
@@ -510,6 +530,7 @@ static struct snd_compr_ops soc_compr_ops = {
 	.set_params	= soc_compr_set_params,
 	.set_metadata   = soc_compr_set_metadata,
 	.get_metadata	= soc_compr_get_metadata,
+	.set_next_track_param = soc_compr_set_next_track_param,
 	.get_params	= soc_compr_get_params,
 	.trigger	= soc_compr_trigger,
 	.pointer	= soc_compr_pointer,
@@ -526,6 +547,7 @@ static struct snd_compr_ops soc_compr_dyn_ops = {
 	.get_params	= soc_compr_get_params,
 	.set_metadata   = soc_compr_set_metadata,
 	.get_metadata	= soc_compr_get_metadata,
+	.set_next_track_param = soc_compr_set_next_track_param,
 	.trigger	= soc_compr_trigger_fe,
 	.pointer	= soc_compr_pointer,
 	.ack		= soc_compr_ack,

@@ -2924,6 +2924,14 @@ int soc_new_pcm(struct snd_soc_pcm_runtime *rtd)
 		rtd->close_delayed_work_func = snd_soc_close_delayed_work;
 
 	rtd->pcm = pcm;
+
+	/* msm-4.19: hostless links (no host I/O) must not fail start with -EPIPE */
+	if (rtd->dai_link->no_host_mode) {
+		if (pcm->streams[SNDRV_PCM_STREAM_PLAYBACK].substream)
+			pcm->streams[SNDRV_PCM_STREAM_PLAYBACK].substream->hw_no_buffer = 1;
+		if (pcm->streams[SNDRV_PCM_STREAM_CAPTURE].substream)
+			pcm->streams[SNDRV_PCM_STREAM_CAPTURE].substream->hw_no_buffer = 1;
+	}
 	pcm->nonatomic = rtd->dai_link->nonatomic;
 	pcm->private_data = rtd;
 	pcm->no_device_suspend = true;

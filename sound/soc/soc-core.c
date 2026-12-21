@@ -1778,8 +1778,9 @@ static int soc_bind_aux_dev(struct snd_soc_card *card)
 	for_each_card_pre_auxs(card, i, aux) {
 		/* codecs, usually analog devices */
 		component = soc_find_component(&aux->dlc);
-		if (!component)
+		if (!component) {
 			return -EPROBE_DEFER;
+		}
 
 		/* for snd_soc_component_init() */
 		snd_soc_component_set_aux(component, aux);
@@ -2157,6 +2158,57 @@ static void snd_soc_unbind_card(struct snd_soc_card *card)
 	}
 }
 
+/* munch: convert legacy 4.19-style dai_link name fields to components */
+static void snd_soc_convert_legacy_links(struct snd_soc_card *card)
+{
+	struct snd_soc_dai_link *link;
+	int i;
+
+	for_each_card_prelinks(card, i, link) {
+		struct snd_soc_dai_link_component *c;
+
+		if (link->legacy_converted)
+			continue;
+		if (!link->num_cpus && (link->cpu_name || link->cpu_of_node ||
+					link->cpu_dai_name)) {
+			c = devm_kzalloc(card->dev, sizeof(*c), GFP_KERNEL);
+			if (!c)
+				continue;
+			c->name = link->cpu_name;
+			c->of_node = link->cpu_of_node;
+			c->dai_name = link->cpu_dai_name;
+			link->cpus = c;
+			link->num_cpus = 1;
+		}
+		if (!link->num_codecs && (link->codec_name || link->codec_of_node ||
+					  link->codec_dai_name)) {
+			c = devm_kzalloc(card->dev, sizeof(*c), GFP_KERNEL);
+			if (!c)
+				continue;
+			c->name = link->codec_name;
+			c->of_node = link->codec_of_node;
+			c->dai_name = link->codec_dai_name;
+			link->codecs = c;
+			link->num_codecs = 1;
+		}
+		if (!link->num_platforms && (link->platform_name ||
+					     link->platform_of_node)) {
+			c = devm_kzalloc(card->dev, sizeof(*c), GFP_KERNEL);
+			if (!c)
+				continue;
+			c->name = link->platform_name;
+			c->of_node = link->platform_of_node;
+			link->platforms = c;
+			link->num_platforms = 1;
+		}
+		if (link->dpcm_playback && !link->dpcm_capture)
+			link->playback_only = 1;
+		if (link->dpcm_capture && !link->dpcm_playback)
+			link->capture_only = 1;
+		link->legacy_converted = 1;
+	}
+}
+
 static int snd_soc_bind_card(struct snd_soc_card *card)
 {
 	struct snd_soc_pcm_runtime *rtd;
@@ -2164,6 +2216,7 @@ static int snd_soc_bind_card(struct snd_soc_card *card)
 	int ret;
 
 	snd_soc_card_mutex_lock_root(card);
+	snd_soc_convert_legacy_links(card);
 	snd_soc_fill_dummy_dai(card);
 
 	snd_soc_dapm_init(&card->dapm, card, NULL);

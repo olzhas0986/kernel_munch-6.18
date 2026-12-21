@@ -418,6 +418,11 @@ struct snd_soc_dai_driver {
 	unsigned int symmetric_rate:1;
 	unsigned int symmetric_channels:1;
 	unsigned int symmetric_sample_bits:1;
+
+	/* munch: legacy (4.19 downstream) callbacks, used when ops lacks them */
+	int (*probe)(struct snd_soc_dai *dai);
+	int (*remove)(struct snd_soc_dai *dai);
+	int (*compress_new)(struct snd_soc_pcm_runtime *rtd);
 };
 
 /* for Playback/Capture */
