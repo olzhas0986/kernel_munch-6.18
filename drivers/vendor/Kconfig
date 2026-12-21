@@ -87,6 +87,9 @@ if STAGING
 source "drivers/vendor/wlan/qcacld-3.0/Kconfig"
 endif
 
+if NFC
+source "drivers/vendor/nfc/nq-nci/Kconfig"
+endif
 
 if POWER_SUPPLY
 source "drivers/vendor/power/qcom/Kconfig"
