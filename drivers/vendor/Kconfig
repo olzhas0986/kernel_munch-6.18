@@ -70,6 +70,14 @@ config MUNCH_AUDIO
 	help
 	  Legacy QDSP6v2 audio stack used by the stock vendor audio HAL.
 
+if RC_CORE
+config IR_SPI_MUNCH
+	tristate "msm-4.19 Xiaomi SPI IR LED (/dev/ir_spi)"
+	depends on SPI && !IR_SPI
+	help
+	  Downstream Xiaomi ir-spi misc device used by the vendor consumerir HAL.
+
+endif
 
 if WLAN
 config WCNSS_MEM_PRE_ALLOC
