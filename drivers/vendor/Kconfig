@@ -57,6 +57,7 @@ source "drivers/vendor/input/focaltech_3658u/Kconfig"
 
 endif
 
+source "drivers/vendor/techpack/camera/Kconfig"
 source "drivers/vendor/media/synx/Kconfig"
 
 config MUNCH_AUDIO

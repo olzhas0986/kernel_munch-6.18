@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+spectra := $(srctree)/drivers/vendor/techpack/camera
+
+subdir-ccflags-y += -I$(spectra)/include/compat
+subdir-ccflags-y += -I$(spectra)/include -I$(spectra)/include/uapi
+subdir-ccflags-y += -include $(spectra)/compat618.h
+# Vendor code: warnings are not errors here.
+subdir-ccflags-y += -Wno-error
+
+# The built-in QCOM_SDE_DISPLAY provider also serves camera GDSCs.
+obj-$(CONFIG_MUNCH_CAMERA) += drivers/

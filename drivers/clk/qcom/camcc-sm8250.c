@@ -2212,7 +2212,8 @@ static struct gdsc bps_gdsc = {
 	.pd = {
 		.name = "bps_gdsc",
 	},
-	.flags = HW_CTRL | POLL_CFG_GDSCR,
+	.flags = (IS_ENABLED(CONFIG_MUNCH_CAMERA) ? HW_CTRL_TRIGGER : HW_CTRL) |
+		 POLL_CFG_GDSCR,
 	.pwrsts = PWRSTS_OFF_ON,
 };
 
@@ -2221,7 +2222,8 @@ static struct gdsc ipe_0_gdsc = {
 	.pd = {
 		.name = "ipe_0_gdsc",
 	},
-	.flags = HW_CTRL | POLL_CFG_GDSCR,
+	.flags = (IS_ENABLED(CONFIG_MUNCH_CAMERA) ? HW_CTRL_TRIGGER : HW_CTRL) |
+		 POLL_CFG_GDSCR,
 	.pwrsts = PWRSTS_OFF_ON,
 };
 

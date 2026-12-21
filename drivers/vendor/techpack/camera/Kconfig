@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config MUNCH_CAMERA
+	bool "Qualcomm Spectra camera stack (downstream, SM8250)"
+	depends on ARCH_QCOM && OF && VIDEO_DEV && MEDIA_CONTROLLER && I2C
+	depends on QCOM_SDE_DISPLAY
+	depends on !VIDEO_QCOM_CAMSS && !I2C_QCOM_CCI
+	select VIDEO_V4L2_SUBDEV_API
+	select DMA_SHARED_BUFFER
+	help
+	  The camera drivers of the vendor 4.19 kernel, keeping its userspace
+	  interface so that the stock camera HAL works unchanged.
