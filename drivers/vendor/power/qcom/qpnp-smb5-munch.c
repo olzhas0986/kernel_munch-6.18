@@ -1779,6 +1779,20 @@ static int smb5_usb_set_prop(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_SDP_CURRENT_MAX:
 		rc = smblib_set_prop_sdp_current_max(chg, val);
 		break;
+	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
+		/*
+		 * The current the USB host grants, from dwc3. The gadget core also
+		 * sends 0 when user space unbinds the gadget with the cable still
+		 * in: keep charging then, the unplug has its own interrupt.
+		 */
+		if (!val->intval)
+			break;
+		/* a floating charger only counts once a host configured us */
+		if (chg->real_charger_type == POWER_SUPPLY_TYPE_USB ||
+		    (chg->real_charger_type == POWER_SUPPLY_TYPE_USB_FLOAT &&
+		     val->intval != 2000))
+			rc = smblib_set_prop_sdp_current_max(chg, val);
+		break;
 	case POWER_SUPPLY_PROP_CONNECTOR_HEALTH:
 		chg->connector_health = val->intval;
 		power_supply_changed(chg->usb_psy);
