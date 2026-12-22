@@ -74,6 +74,7 @@
 #define SLIM_USR_MC_DEFINE_CHAN		0x20
 #define SLIM_USR_MC_DEF_ACT_CHAN	0x21
 #define SLIM_USR_MC_CHAN_CTRL		0x23
+#define SLIM_USR_CHAN_LA_MASK		GENMASK(4, 0)
 #define SLIM_USR_MC_RECONFIG_NOW	0x24
 #define SLIM_USR_MC_REQ_BW		0x28
 #define SLIM_USR_MC_CONNECT_SRC		0x2C
@@ -993,6 +994,22 @@ static int qcom_slim_calc_coef(struct slim_stream_runtime *rt, int *exp)
 	return coef;
 }
 
+/*
+ * The master on the ADSP has its own numbers for the protocols: the ones of the
+ * msm-4.19 SLIMbus core, where 1 is "isochronous if the rate allows it".
+ */
+static u8 qcom_slim_ngd_prot(enum slim_transport_protocol prot)
+{
+	switch (prot) {
+	case SLIM_PROTO_PUSH:
+		return 2;
+	case SLIM_PROTO_PULL:
+		return 3;
+	default:
+		return 0;
+	}
+}
+
 static int qcom_slim_ngd_enable_stream(struct slim_stream_runtime *rt)
 {
 	struct slim_device *sdev = rt->dev;
@@ -1018,7 +1035,9 @@ static int qcom_slim_ngd_enable_stream(struct slim_stream_runtime *rt)
 		if (txn.msg->num_bytes == 0) {
 			int exp = 0, coef = 0;
 
-			wbuf[txn.msg->num_bytes++] = sdev->laddr;
+			/* the upper bits are the data format: not defined */
+			wbuf[txn.msg->num_bytes++] = sdev->laddr &
+						     SLIM_USR_CHAN_LA_MASK;
 			wbuf[txn.msg->num_bytes] = rt->bps >> 2 |
 						   (port->ch.aux_fmt << 6);
 
@@ -1035,14 +1054,15 @@ static int qcom_slim_ngd_enable_stream(struct slim_stream_runtime *rt)
 				wbuf[txn.msg->num_bytes] |= BIT(5);
 
 			txn.msg->num_bytes++;
-			wbuf[txn.msg->num_bytes++] = exp << 4 | rt->prot;
+			wbuf[txn.msg->num_bytes++] = exp << 4 |
+						     qcom_slim_ngd_prot(rt->prot);
 
-			if (rt->prot == SLIM_PROTO_ISO)
-				wbuf[txn.msg->num_bytes++] =
-						port->ch.prrate |
-						SLIM_CHANNEL_CONTENT_FL;
-			else
-				wbuf[txn.msg->num_bytes++] =  port->ch.prrate;
+			/*
+			 * The ADSP makes the data from the clock of the bus,
+			 * so a pushed 44.1 kHz stream is locked to it too.
+			 */
+			wbuf[txn.msg->num_bytes++] = port->ch.prrate |
+						     SLIM_CHANNEL_CONTENT_FL;
 
 			ret = slim_alloc_txn_tid(ctrl, &txn);
 			if (ret) {
