@@ -125,7 +125,8 @@ static void dw_pci_bottom_mask(struct irq_data *d)
 	bit = d->hwirq % MAX_MSI_IRQS_PER_CTRL;
 
 	pp->irq_mask[ctrl] |= BIT(bit);
-	dw_pcie_writel_dbi(pci, PCIE_MSI_INTR0_MASK + res, pp->irq_mask[ctrl]);
+	if (!pci->suspended)
+		dw_pcie_writel_dbi(pci, PCIE_MSI_INTR0_MASK + res, pp->irq_mask[ctrl]);
 }
 
 static void dw_pci_bottom_unmask(struct irq_data *d)
@@ -140,7 +141,8 @@ static void dw_pci_bottom_unmask(struct irq_data *d)
 	bit = d->hwirq % MAX_MSI_IRQS_PER_CTRL;
 
 	pp->irq_mask[ctrl] &= ~BIT(bit);
-	dw_pcie_writel_dbi(pci, PCIE_MSI_INTR0_MASK + res, pp->irq_mask[ctrl]);
+	if (!pci->suspended)
+		dw_pcie_writel_dbi(pci, PCIE_MSI_INTR0_MASK + res, pp->irq_mask[ctrl]);
 }
 
 static void dw_pci_bottom_ack(struct irq_data *d)
@@ -823,7 +825,7 @@ void __iomem *dw_pcie_own_conf_map_bus(struct pci_bus *bus, unsigned int devfn, 
 	struct dw_pcie_rp *pp = bus->sysdata;
 	struct dw_pcie *pci = to_dw_pcie_from_pp(pp);
 
-	if (PCI_SLOT(devfn) > 0)
+	if (PCI_SLOT(devfn) > 0 || pci->suspended)
 		return NULL;
 
 	return pci->dbi_base + where;
@@ -1116,6 +1118,39 @@ int dw_pcie_setup_rc(struct dw_pcie_rp *pp)
 	return 0;
 }
 EXPORT_SYMBOL_GPL(dw_pcie_setup_rc);
+
+/*
+ * While the controller is suspended its registers may have no clock and its
+ * interrupt lines are undefined: config space then reads as absent, MSI masks
+ * are only recorded for dw_pcie_msi_init(), and the parent interrupts are off.
+ */
+void dw_pcie_set_suspended(struct dw_pcie *pci, bool suspended)
+{
+	struct dw_pcie_rp *pp = &pci->pp;
+	u32 ctrl;
+
+	scoped_guard(raw_spinlock_irqsave, &pci_lock) {
+		guard(raw_spinlock)(&pp->lock);
+		pci->suspended = suspended;
+	}
+
+	if (!pp->has_msi_ctrl)
+		return;
+
+	for (ctrl = 0; ctrl < pp->num_vectors / MAX_MSI_IRQS_PER_CTRL; ctrl++) {
+		if (pp->msi_irq[ctrl] <= 0)
+			continue;
+
+		if (suspended) {
+			/* A chained handler does not do the lazy masking. */
+			irq_set_status_flags(pp->msi_irq[ctrl], IRQ_DISABLE_UNLAZY);
+			disable_irq(pp->msi_irq[ctrl]);
+		} else {
+			enable_irq(pp->msi_irq[ctrl]);
+		}
+	}
+}
+EXPORT_SYMBOL_GPL(dw_pcie_set_suspended);
 
 static int dw_pcie_pme_turn_off(struct dw_pcie *pci)
 {

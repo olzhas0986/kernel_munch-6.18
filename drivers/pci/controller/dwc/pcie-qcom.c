@@ -24,6 +24,7 @@
 #include <linux/of_pci.h>
 #include <linux/pci.h>
 #include <linux/pci-ecam.h>
+#include <linux/pcie-qcom.h>
 #include <linux/pm_opp.h>
 #include <linux/pm_runtime.h>
 #include <linux/platform_device.h>
@@ -44,6 +45,7 @@
 /* PARF registers */
 #define PARF_SYS_CTRL				0x00
 #define PARF_PM_CTRL				0x20
+#define PARF_PM_STTS				0x24
 #define PARF_PCS_DEEMPH				0x34
 #define PARF_PCS_SWING				0x38
 #define PARF_PHY_CTRL				0x40
@@ -159,6 +161,10 @@
 
 /* ELBI_SYS_CTRL register fields */
 #define ELBI_SYS_CTRL_LT_ENABLE			BIT(0)
+#define ELBI_SYS_CTRL_PME_TURNOFF_MSG		BIT(4)
+
+/* PARF_PM_STTS register fields */
+#define PM_ENTER_L23				BIT(5)
 
 /* AXI_MSTR_RESP_COMP_CTRL0 register fields */
 #define CFG_REMOTE_RD_REQ_BRIDGE_SIZE_2K	0x4
@@ -181,6 +187,9 @@
 						PCIE_CAP_SLOT_POWER_LIMIT_SCALE)
 
 #define PERST_DELAY_US				1000
+#define PM_ENTER_L23_TIMEOUT_US			(100 * USEC_PER_MSEC)
+#define LINK_RESUME_TIMEOUT_US			(200 * USEC_PER_MSEC)
+#define EP_LATENCY_MS				10
 
 #define QCOM_PCIE_CRC8_POLYNOMIAL		(BIT(2) | BIT(1) | BIT(0))
 
@@ -294,6 +303,7 @@ struct qcom_pcie {
 	struct list_head ports;
 	bool suspended;
 	bool use_pm_opp;
+	struct pci_saved_state *port_state;
 	struct sdx55_pcie *sdx55;
 };
 
@@ -317,8 +327,12 @@ static void qcom_ep_reset_assert(struct qcom_pcie *pcie)
 
 static void qcom_ep_reset_deassert(struct qcom_pcie *pcie)
 {
-	/* Ensure that PERST has been asserted for at least 100 ms */
-	msleep(PCIE_T_PVPERL_MS);
+	/*
+	 * Ensure that PERST has been asserted for at least 100 ms after power
+	 * up. The endpoint keeps its power while the link is suspended.
+	 */
+	if (!pcie->pci->suspended)
+		msleep(PCIE_T_PVPERL_MS);
 	qcom_perst_assert(pcie, false);
 }
 
@@ -1310,8 +1324,13 @@ static int qcom_pcie_post_init_2_9_0(struct qcom_pcie *pcie)
 
 static bool qcom_pcie_link_up(struct dw_pcie *pci)
 {
-	u16 offset = dw_pcie_find_capability(pci, PCI_CAP_ID_EXP);
-	u16 val = readw(pci->dbi_base + offset + PCI_EXP_LNKSTA);
+	u16 offset, val;
+
+	if (pci->suspended)
+		return false;
+
+	offset = dw_pcie_find_capability(pci, PCI_CAP_ID_EXP);
+	val = readw(pci->dbi_base + offset + PCI_EXP_LNKSTA);
 
 	return val & PCI_EXP_LNKSTA_DLLLA;
 }
@@ -1655,6 +1674,9 @@ static void qcom_pcie_icc_opp_update(struct qcom_pcie *pcie)
 static int qcom_pcie_link_transition_count(struct seq_file *s, void *data)
 {
 	struct qcom_pcie *pcie = (struct qcom_pcie *)dev_get_drvdata(s->private);
+
+	if (pcie->pci->suspended)
+		return -EAGAIN;
 
 	seq_printf(s, "L0s transition count: %u\n",
 		   readl_relaxed(pcie->mhi + PARF_DEBUG_CNT_PM_LINKST_IN_L0S));
@@ -2033,7 +2055,7 @@ static int qcom_pcie_suspend_noirq(struct device *dev)
 	int ret = 0;
 
 	pcie = dev_get_drvdata(dev);
-	if (!pcie || pcie->sdx55)
+	if (!pcie || pcie->sdx55 || pcie->pci->suspended)
 		return 0;
 
 	/*
@@ -2068,6 +2090,9 @@ static int qcom_pcie_suspend_noirq(struct device *dev)
 	if (!dw_pcie_link_up(pcie->pci)) {
 		qcom_pcie_host_deinit(&pcie->pci->pp);
 		pcie->suspended = true;
+	} else {
+		/* The power domain has to stay on for the link */
+		device_set_awake_path(dev);
 	}
 
 	/*
@@ -2093,7 +2118,7 @@ static int qcom_pcie_resume_noirq(struct device *dev)
 	int ret;
 
 	pcie = dev_get_drvdata(dev);
-	if (!pcie || pcie->sdx55)
+	if (!pcie || pcie->sdx55 || pcie->pci->suspended)
 		return 0;
 
 	if (pm_suspend_target_state != PM_SUSPEND_MEM) {
@@ -2175,3 +2200,158 @@ static struct platform_driver qcom_pcie_driver = {
 	},
 };
 builtin_platform_driver(qcom_pcie_driver);
+
+static struct qcom_pcie *qcom_pcie_from_endpoint(struct pci_dev *endpoint)
+{
+	struct device *dev = pci_find_host_bridge(endpoint->bus)->dev.parent;
+
+	if (!dev || dev->driver != &qcom_pcie_driver.driver)
+		return NULL;
+
+	return dev_get_drvdata(dev);
+}
+
+static void qcom_pcie_link_power_off(struct qcom_pcie *pcie)
+{
+	struct dw_pcie *pci = pcie->pci;
+
+	qcom_pcie_host_deinit(&pci->pp);
+	icc_disable(pcie->icc_mem);
+	icc_disable(pcie->icc_cpu);
+	pm_runtime_put_sync(pci->dev);
+}
+
+/**
+ * qcom_pcie_link_suspend - put the link into L2 and switch the controller off
+ * @endpoint: the only device below the Root Port
+ *
+ * For drivers whose device sleeps with the link off. The caller saves the state
+ * of the endpoint and stops using it before the call. Until
+ * qcom_pcie_link_resume() the config space of the domain reads as absent.
+ */
+int qcom_pcie_link_suspend(struct pci_dev *endpoint)
+{
+	struct qcom_pcie *pcie = qcom_pcie_from_endpoint(endpoint);
+	struct pci_dev *port = pcie_find_root_port(endpoint);
+	struct dw_pcie *pci;
+	bool link_up;
+	u32 val;
+	int ret;
+
+	if (!pcie || !port)
+		return -ENODEV;
+	if (pcie->use_pm_opp)
+		return -EOPNOTSUPP;
+
+	pci = pcie->pci;
+	if (pci->suspended)
+		return 0;
+
+	ret = pci_save_state(port);
+	if (ret)
+		return ret;
+	pcie->port_state = pci_store_saved_state(port);
+	if (!pcie->port_state)
+		return -ENOMEM;
+
+	link_up = qcom_pcie_link_up(pci);
+	disable_irq(port->irq);
+	dw_pcie_set_suspended(pci, true);
+
+	if (link_up) {
+		writel(ELBI_SYS_CTRL_PME_TURNOFF_MSG, pci->elbi_base + ELBI_SYS_CTRL);
+		ret = readl_poll_timeout(pcie->parf + PARF_PM_STTS, val,
+					 val & PM_ENTER_L23, 100,
+					 PM_ENTER_L23_TIMEOUT_US);
+		if (ret)
+			dev_warn(pci->dev, "endpoint did not enter L2: %#x, LTSSM %#x\n",
+				 val, dw_pcie_get_ltssm(pci));
+	}
+
+	/* The Root Port stays active, its state is restored on resume. */
+	pm_suspend_ignore_children(pci->dev, true);
+	/*
+	 * Keep the system sleep off both devices. The PCI core would wait for
+	 * the link and then mark the endpoint as disconnected for good.
+	 */
+	dev_pm_syscore_device(&endpoint->dev, true);
+	dev_pm_syscore_device(&port->dev, true);
+	qcom_pcie_link_power_off(pcie);
+
+	return 0;
+}
+EXPORT_SYMBOL_GPL(qcom_pcie_link_suspend);
+
+/**
+ * qcom_pcie_link_resume - undo qcom_pcie_link_suspend()
+ * @endpoint: the only device below the Root Port
+ *
+ * The caller restores the state of the endpoint after the call.
+ */
+int qcom_pcie_link_resume(struct pci_dev *endpoint)
+{
+	struct qcom_pcie *pcie = qcom_pcie_from_endpoint(endpoint);
+	struct pci_dev *port = pcie_find_root_port(endpoint);
+	struct dw_pcie *pci;
+	bool link_up;
+	int ret;
+
+	if (!pcie || !port)
+		return -ENODEV;
+
+	pci = pcie->pci;
+	if (!pci->suspended)
+		return 0;
+
+	ret = pm_runtime_resume_and_get(pci->dev);
+	if (ret)
+		return ret;
+
+	ret = icc_enable(pcie->icc_cpu);
+	if (ret)
+		goto err_put;
+	ret = icc_enable(pcie->icc_mem);
+	if (ret)
+		goto err_icc_cpu;
+
+	ret = qcom_pcie_host_init(&pci->pp);
+	if (ret)
+		goto err_icc_mem;
+
+	dw_pcie_set_suspended(pci, false);
+
+	ret = dw_pcie_setup_rc(&pci->pp);
+	if (ret)
+		goto err_link;
+
+	qcom_pcie_start_link(pci);
+	ret = read_poll_timeout(qcom_pcie_link_up, link_up, link_up, USEC_PER_MSEC,
+				LINK_RESUME_TIMEOUT_US, false, pci);
+	if (ret) {
+		dev_err(pci->dev, "link did not come up on resume\n");
+		goto err_link;
+	}
+	msleep(EP_LATENCY_MS);
+
+	pci_load_and_free_saved_state(port, &pcie->port_state);
+	pci_restore_state(port);
+	enable_irq(port->irq);
+	dev_pm_syscore_device(&port->dev, false);
+	dev_pm_syscore_device(&endpoint->dev, false);
+
+	return 0;
+
+err_link:
+	dw_pcie_set_suspended(pci, true);
+	qcom_pcie_link_power_off(pcie);
+	return ret;
+
+err_icc_mem:
+	icc_disable(pcie->icc_mem);
+err_icc_cpu:
+	icc_disable(pcie->icc_cpu);
+err_put:
+	pm_runtime_put_sync(pci->dev);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(qcom_pcie_link_resume);
