@@ -38,7 +38,7 @@ int kgsl_zap_shader_load(struct device *dev, u32 pasid)
 	if (ret)
 		goto put;
 
-	ret = request_firmware_direct(&fw, fwname, dev);
+	ret = request_firmware(&fw, fwname, dev);
 	if (ret) {
 		dev_err(dev, "Unable to load %s\n", fwname);
 		goto put;

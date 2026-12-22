@@ -580,8 +580,7 @@ int sdx55_mhi_fw_load_handler(struct mhi_controller *mhi_cntrl)
 		return -EINVAL;
 	}
 
-	/* The modem firmware partition may still be mounting. */
-	ret = request_firmware_direct(&firmware, fw_name, mhi_cntrl->dev);
+	ret = request_firmware(&firmware, fw_name, mhi_cntrl->dev);
 	if (ret) {
 		if (!mhi_cntrl->fw_image_fallback)
 			return ret;
