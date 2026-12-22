@@ -3225,8 +3225,9 @@ static struct gdsc pcie_0_gdsc = {
 	.gdscr = 0x6b004,
 	.pd = {
 		.name = "pcie_0_gdsc",
+		.flags = GENPD_FLAG_ACTIVE_WAKEUP,
 	},
-	.pwrsts = PWRSTS_RET_ON,
+	.pwrsts = PWRSTS_OFF_ON,
 };
 
 static struct gdsc pcie_1_gdsc = {
