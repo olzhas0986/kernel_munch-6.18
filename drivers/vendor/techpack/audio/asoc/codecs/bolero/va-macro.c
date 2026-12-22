@@ -21,13 +21,6 @@
 #include "bolero-cdc-registers.h"
 #include "bolero-clk-rsc.h"
 
-/* munch 6.18: upstream DAPM powers snd_soc_dapm_adc after mixers (and down
- * before them); msm-4.19 codecs rely on the old order (ADC connects the
- * SoundWire port, the REQ mixer then enables the datapath). DAC sequences
- * like the old ADC. */
-#undef SND_SOC_DAPM_ADC_E
-#define SND_SOC_DAPM_ADC_E SND_SOC_DAPM_DAC_E
-
 /* pm runtime auto suspend timer in msecs */
 #define VA_AUTO_SUSPEND_DELAY          100 /* delay in msec */
 #define VA_MACRO_MAX_OFFSET 0x1000

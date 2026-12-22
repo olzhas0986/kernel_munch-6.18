@@ -26,13 +26,6 @@
 #include "wcd938x-registers.h"
 #include "wcd938x.h"
 
-/* munch 6.18: upstream DAPM powers snd_soc_dapm_adc after mixers (and down
- * before them); msm-4.19 codecs rely on the old order (ADC connects the
- * SoundWire port, the REQ mixer then enables the datapath). DAC sequences
- * like the old ADC. */
-#undef SND_SOC_DAPM_ADC_E
-#define SND_SOC_DAPM_ADC_E SND_SOC_DAPM_DAC_E
-
 
 #define WCD938X_DRV_NAME "wcd938x_codec"
 #define NUM_SWRS_DT_PARAMS 5
