@@ -1191,6 +1191,18 @@ config UCLAMP_TASK_GROUP
 
 	  If in doubt, say N.
 
+config CGROUP_SCHEDTUNE
+	bool "schedtune controller of older Android kernels"
+	depends on UCLAMP_TASK
+	help
+	  Android puts the apps of a device that was launched with Android 11
+	  or older into the groups of /dev/stune and boosts them with
+	  schedtune.boost, a controller that only Android kernels before 5.4
+	  have. Provide that file and turn the boost into a minimum
+	  utilization clamp.
+
+	  If in doubt, say N.
+
 config CGROUP_PIDS
 	bool "PIDs controller"
 	help

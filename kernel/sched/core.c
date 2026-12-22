@@ -1755,6 +1755,13 @@ uclamp_eff_get(struct task_struct *p, enum uclamp_id clamp_id)
 	struct uclamp_se uc_eff;
 	int ret = 0;
 
+	if (clamp_id == UCLAMP_MIN) {
+		unsigned int boost = schedtune_util_min(p);
+
+		if (boost > uc_req.value)
+			uclamp_se_set(&uc_req, boost, false);
+	}
+
 	trace_android_rvh_uclamp_eff_get(p, clamp_id, &uc_max, &uc_eff, &ret);
 	if (ret)
 		return uc_eff;

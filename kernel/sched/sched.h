@@ -3493,6 +3493,15 @@ static inline unsigned long uclamp_rq_get(struct rq *rq,
 	return READ_ONCE(rq->uclamp[clamp_id].value);
 }
 
+#ifdef CONFIG_CGROUP_SCHEDTUNE
+unsigned int schedtune_util_min(struct task_struct *p);
+#else
+static inline unsigned int schedtune_util_min(struct task_struct *p)
+{
+	return 0;
+}
+#endif
+
 static inline void uclamp_rq_set(struct rq *rq, enum uclamp_id clamp_id,
 				 unsigned int value)
 {
