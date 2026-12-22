@@ -1008,7 +1008,54 @@ static struct usb_function *rndis_alloc(struct usb_function_instance *fi)
 	return &rndis->port.func;
 }
 
-DECLARE_USB_FUNCTION_INIT(rndis, rndis_alloc_inst, rndis_alloc);
+DECLARE_USB_FUNCTION(rndis, rndis_alloc_inst, rndis_alloc);
+
+/*
+ * The USB scripts and the gadget HAL of Qualcomm devices ask for "gsi.rndis",
+ * the RNDIS function of msm-4.19 that hands the traffic to the IPA. Serve it
+ * with the RNDIS function of the CPU.
+ */
+static int gsi_set_inst_name(struct usb_function_instance *fi, const char *name)
+{
+	return strcmp(name, "rndis") ? -ENODEV : 0;
+}
+
+static struct usb_function_instance *gsi_alloc_inst(void)
+{
+	struct usb_function_instance *fi = rndis_alloc_inst();
+	static const char ifname[] = "rndis%d";
+
+	if (IS_ERR(fi))
+		return fi;
+
+	fi->set_inst_name = gsi_set_inst_name;
+	gether_set_ifname(container_of(fi, struct f_rndis_opts, func_inst)->net,
+			  ifname, strlen(ifname));
+	return fi;
+}
+
+DECLARE_USB_FUNCTION(gsi, gsi_alloc_inst, rndis_alloc);
+
+static int __init rndis_mod_init(void)
+{
+	int ret = usb_function_register(&rndisusb_func);
+
+	if (ret)
+		return ret;
+	ret = usb_function_register(&gsiusb_func);
+	if (ret)
+		usb_function_unregister(&rndisusb_func);
+	return ret;
+}
+module_init(rndis_mod_init);
+
+static void __exit rndis_mod_exit(void)
+{
+	usb_function_unregister(&gsiusb_func);
+	usb_function_unregister(&rndisusb_func);
+}
+module_exit(rndis_mod_exit);
+
 MODULE_DESCRIPTION("RNDIS link function driver");
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("David Brownell");
