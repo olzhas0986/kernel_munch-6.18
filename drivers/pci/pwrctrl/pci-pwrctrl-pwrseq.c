@@ -6,6 +6,8 @@
 #include <linux/device.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
+#include <linux/of_platform.h>
+#include <linux/pci.h>
 #include <linux/pci-pwrctrl.h>
 #include <linux/platform_device.h>
 #include <linux/property.h>
@@ -95,6 +97,7 @@ static int pci_pwrctrl_pwrseq_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
+	platform_set_drvdata(pdev, data);
 	pci_pwrctrl_init(&data->ctx, dev);
 
 	ret = devm_pci_pwrctrl_device_set_ready(dev, &data->ctx);
@@ -133,6 +136,37 @@ static struct platform_driver pci_pwrctrl_pwrseq_driver = {
 	.probe = pci_pwrctrl_pwrseq_probe,
 };
 module_platform_driver(pci_pwrctrl_pwrseq_driver);
+
+/**
+ * pci_pwrctrl_pwrseq_set_power - switch a power sequenced PCI device on or off
+ * @pdev: the PCI device
+ * @on: the new state
+ *
+ * For drivers that keep their device off while it is not in use. The caller
+ * saves the state of the device and suspends the link before switching it off.
+ */
+int pci_pwrctrl_pwrseq_set_power(struct pci_dev *pdev, bool on)
+{
+	struct pci_pwrctrl_pwrseq_data *data;
+	struct platform_device *pwrctrl;
+	int ret = -ENODEV;
+
+	pwrctrl = of_find_device_by_node(pci_device_to_OF_node(pdev));
+	if (!pwrctrl)
+		return -ENODEV;
+
+	device_lock(&pwrctrl->dev);
+	if (pwrctrl->dev.driver == &pci_pwrctrl_pwrseq_driver.driver) {
+		data = platform_get_drvdata(pwrctrl);
+		ret = on ? pwrseq_power_on(data->pwrseq) :
+			   pwrseq_power_off(data->pwrseq);
+	}
+	device_unlock(&pwrctrl->dev);
+	put_device(&pwrctrl->dev);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(pci_pwrctrl_pwrseq_set_power);
 
 MODULE_AUTHOR("Bartosz Golaszewski <bartosz.golaszewski@linaro.org>");
 MODULE_DESCRIPTION("Generic PCI Power Control module for power sequenced devices");

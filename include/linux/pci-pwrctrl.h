@@ -11,6 +11,7 @@
 
 struct device;
 struct device_link;
+struct pci_dev;
 
 /*
  * This is a simple framework for solving the issue of PCI devices that require
@@ -50,5 +51,7 @@ int pci_pwrctrl_device_set_ready(struct pci_pwrctrl *pwrctrl);
 void pci_pwrctrl_device_unset_ready(struct pci_pwrctrl *pwrctrl);
 int devm_pci_pwrctrl_device_set_ready(struct device *dev,
 				     struct pci_pwrctrl *pwrctrl);
+
+int pci_pwrctrl_pwrseq_set_power(struct pci_dev *pdev, bool on);
 
 #endif /* __PCI_PWRCTRL_H__ */
