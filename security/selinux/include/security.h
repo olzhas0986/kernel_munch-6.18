@@ -353,6 +353,15 @@ int security_genfs_sid(const char *fstype, const char *path, u16 sclass,
 int selinux_policy_genfs_sid(struct selinux_policy *policy, const char *fstype,
 			     const char *path, u16 sclass, u32 *sid);
 
+#ifdef CONFIG_SECURITY_SELINUX_SYSFS_COMPAT
+char *selinux_sysfs_policy_path(char *buffer, char *path);
+#else
+static inline char *selinux_sysfs_policy_path(char *buffer, char *path)
+{
+	return path;
+}
+#endif
+
 #ifdef CONFIG_NETLABEL
 int security_netlbl_secattr_to_sid(struct netlbl_lsm_secattr *secattr,
 				   u32 *sid);

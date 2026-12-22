@@ -87,3 +87,16 @@ config SECURITY_SELINUX_DEBUG
 
 		echo -n 'file "security/selinux/*" +p' > \
 			/proc/dynamic_debug/control
+
+config SECURITY_SELINUX_SYSFS_COMPAT
+	bool "Label sysfs by the paths of msm-4.19 (Xiaomi munch)"
+	depends on SECURITY_SELINUX
+	default n
+	help
+	  Android vendor policies label sysfs files by path. This maps the
+	  devices whose path differs from msm-4.19 back to the path in the
+	  policy, so that vendor services keep their access to the charger,
+	  battery, USB and modem files with SELinux enforcing.
+
+	  Only useful with the stock vendor image of this phone. If unsure,
+	  say N.

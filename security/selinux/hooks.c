@@ -1347,6 +1347,8 @@ static int selinux_genfs_get_sid(struct dentry *dentry,
 				path++;
 			}
 		}
+		if (sb->s_magic == SYSFS_MAGIC)
+			path = selinux_sysfs_policy_path(buffer, path);
 		rc = security_genfs_sid(sb->s_type->name,
 					path, tclass, sid);
 		if (rc == -ENOENT) {
