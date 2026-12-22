@@ -59,6 +59,7 @@
 #define PARF_Q2A_FLUSH				0x1ac
 #define PARF_LTSSM				0x1b0
 #define PARF_SLV_DBI_ELBI			0x1b4
+#define PARF_CLKREQ_OVERRIDE			0x2b0
 #define PARF_SID_OFFSET				0x234
 #define PARF_BDF_TRANSLATE_CFG			0x24c
 #define PARF_DBI_BASE_ADDR_V2			0x350
@@ -107,6 +108,10 @@
 #define AUX_PWR_DET				BIT(4)
 #define L23_CLK_RMV_DIS				BIT(2)
 #define L1_CLK_RMV_DIS				BIT(1)
+
+/* PARF_CLKREQ_OVERRIDE register fields */
+#define CLKREQ_IN_ENABLE			BIT(1)
+#define CLKREQ_IN_VALUE				BIT(3)
 
 /* PARF_PM_CTRL register fields */
 #define REQ_NOT_ENTR_L1				BIT(5)
@@ -289,6 +294,7 @@ struct qcom_pcie_port {
 	struct list_head list;
 	struct gpio_desc *reset;
 	struct phy *phy;
+	struct clk *phy_clks[3];		/* of the PHY, for the hand-over */
 };
 
 struct qcom_pcie {
@@ -397,6 +403,10 @@ static void qcom_pcie_sdx55_retrain(struct dw_pcie *pci)
 {
 	struct qcom_pcie *pcie = to_qcom_pcie(pci);
 	u32 val;
+
+	/* The registers are not accessible while the link is off. */
+	if (pci->suspended)
+		return;
 
 	val = readl(pcie->parf + PARF_LTSSM);
 	writel(val & ~LTSSM_EN, pcie->parf + PARF_LTSSM);
@@ -2355,3 +2365,150 @@ err_put:
 	return ret;
 }
 EXPORT_SYMBOL_GPL(qcom_pcie_link_resume);
+
+/* The link leaves L1.2 on its own only while these clocks and refgen run. */
+static const char * const qcom_pcie_drv_kept_clks[] = { "ref", "tbu", "ddrss_sf_tbu" };
+static const char * const qcom_pcie_drv_phy_clks[] = { "pipe", "aux", "cfg_ahb" };
+
+static int qcom_pcie_drv_get_phy_clks(struct qcom_pcie *pcie, struct qcom_pcie_port *port)
+{
+	struct clk *clk;
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(port->phy_clks); i++) {
+		if (port->phy_clks[i])
+			continue;
+		clk = devm_get_clk_from_child(pcie->pci->dev, port->phy->dev.of_node,
+					      qcom_pcie_drv_phy_clks[i]);
+		if (IS_ERR(clk))
+			return PTR_ERR(clk);
+		port->phy_clks[i] = clk;
+	}
+
+	return 0;
+}
+
+static void qcom_pcie_drv_release(struct qcom_pcie *pcie, struct qcom_pcie_port *port)
+{
+	struct qcom_pcie_resources_2_7_0 *res = &pcie->res.v2_7_0;
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(port->phy_clks); i++)
+		clk_disable_unprepare(port->phy_clks[i]);
+	for (i = 0; i < res->num_clks; i++)
+		if (match_string(qcom_pcie_drv_kept_clks, ARRAY_SIZE(qcom_pcie_drv_kept_clks),
+				 res->clks[i].id) < 0)
+			clk_disable_unprepare(res->clks[i].clk);
+
+	icc_disable(pcie->icc_mem);
+	icc_disable(pcie->icc_cpu);
+}
+
+static int qcom_pcie_drv_reclaim(struct qcom_pcie *pcie, struct qcom_pcie_port *port)
+{
+	struct qcom_pcie_resources_2_7_0 *res = &pcie->res.v2_7_0;
+	int i, ret;
+
+	/* Go on after an error, the counts must match those of the release. */
+	ret = icc_enable(pcie->icc_cpu);
+	ret = icc_enable(pcie->icc_mem) ?: ret;
+
+	for (i = 0; i < res->num_clks; i++)
+		if (match_string(qcom_pcie_drv_kept_clks, ARRAY_SIZE(qcom_pcie_drv_kept_clks),
+				 res->clks[i].id) < 0)
+			ret = clk_prepare_enable(res->clks[i].clk) ?: ret;
+	for (i = 0; i < ARRAY_SIZE(port->phy_clks); i++)
+		ret = clk_prepare_enable(port->phy_clks[i]) ?: ret;
+
+	return ret;
+}
+
+/**
+ * qcom_pcie_drv_suspend - leave the link to another processor
+ * @endpoint: the only device below the Root Port
+ * @request: gives the link to that processor (true) or takes it back (false)
+ *
+ * For a device that other processors of the SoC use while the CPUs sleep: the
+ * link stays in L1SS, only the votes of the CPUs go. The caller saves the state
+ * of the endpoint and stops using it before the call. Until
+ * qcom_pcie_drv_resume() the config space of the domain reads as absent.
+ */
+int qcom_pcie_drv_suspend(struct pci_dev *endpoint, int (*request)(bool enable))
+{
+	struct qcom_pcie *pcie = qcom_pcie_from_endpoint(endpoint);
+	struct pci_dev *port = pcie_find_root_port(endpoint);
+	struct qcom_pcie_port *slot;
+	struct dw_pcie *pci;
+	int ret;
+
+	if (!pcie || !port)
+		return -ENODEV;
+	if (pcie->use_pm_opp || pcie->cfg->ops->init != qcom_pcie_init_2_7_0)
+		return -EOPNOTSUPP;
+
+	pci = pcie->pci;
+	slot = list_first_entry(&pcie->ports, struct qcom_pcie_port, list);
+	ret = qcom_pcie_drv_get_phy_clks(pcie, slot);
+	if (ret)
+		return ret;
+
+	ret = pci_save_state(port);
+	if (ret)
+		return ret;
+	pcie->port_state = pci_store_saved_state(port);
+	if (!pcie->port_state)
+		return -ENOMEM;
+
+	disable_irq(port->irq);
+	dw_pcie_set_suspended(pci, true);
+
+	ret = request(true);
+	if (ret) {
+		/* Without an answer the other side may have it nevertheless. */
+		request(false);
+		dw_pcie_set_suspended(pci, false);
+		pci_load_and_free_saved_state(port, &pcie->port_state);
+		pci_restore_state(port);
+		enable_irq(port->irq);
+		return ret;
+	}
+
+	qcom_pcie_drv_release(pcie, slot);
+	return 0;
+}
+EXPORT_SYMBOL_GPL(qcom_pcie_drv_suspend);
+
+/**
+ * qcom_pcie_drv_resume - undo qcom_pcie_drv_suspend()
+ * @endpoint: the only device below the Root Port
+ * @request: as for qcom_pcie_drv_suspend()
+ *
+ * The link is usable again after an error of @request too: the CPUs have their
+ * votes back.
+ */
+int qcom_pcie_drv_resume(struct pci_dev *endpoint, int (*request)(bool enable))
+{
+	struct qcom_pcie *pcie = qcom_pcie_from_endpoint(endpoint);
+	struct pci_dev *port = pcie_find_root_port(endpoint);
+	int ret;
+	u32 val;
+
+	ret = qcom_pcie_drv_reclaim(pcie, list_first_entry(&pcie->ports,
+							   struct qcom_pcie_port, list));
+	if (ret)
+		dev_err(pcie->pci->dev, "failed to restore the votes: %d\n", ret);
+	ret = request(false) ?: ret;
+
+	/* The other side may have gated CLKREQ#. */
+	val = readl(pcie->parf + PARF_CLKREQ_OVERRIDE);
+	val &= ~(CLKREQ_IN_ENABLE | CLKREQ_IN_VALUE);
+	writel(val, pcie->parf + PARF_CLKREQ_OVERRIDE);
+
+	dw_pcie_set_suspended(pcie->pci, false);
+	pci_load_and_free_saved_state(port, &pcie->port_state);
+	pci_restore_state(port);
+	enable_irq(port->irq);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(qcom_pcie_drv_resume);
