@@ -1762,6 +1762,14 @@ static int __alpha_pll_trion_prepare(struct clk_hw *hw, u32 pcal_done)
 	if (val & pcal_done)
 		return 0;
 
+	/*
+	 * A PLL that the boot loader has left on may lack the calibration mark.
+	 * It works as it is, and stopping it would break whatever it feeds, for
+	 * example the display.
+	 */
+	if (trion_pll_is_enabled(pll, pll->clkr.regmap))
+		return 0;
+
 	/* On/off to calibrate */
 	ret = clk_trion_pll_enable(hw);
 	if (!ret)
