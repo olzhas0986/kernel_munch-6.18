@@ -112,6 +112,13 @@ config MSM_BT_POWER
 	  Downstream bluetooth-power driver: rfkill + /dev/btpower ioctls used
 	  by the Qualcomm Bluetooth HAL to power the QCA6390 BT core.
 
+config BTFM_SLIM
+	bool "Bluetooth audio of the QCA6390 over SLIMbus"
+	depends on SLIMBUS=y && SND_SOC=y
+	help
+	  The codec side of the SLIMbus link that carries call audio and
+	  offloaded A2DP between the ADSP and the Bluetooth chip.
+
 config QCOM_ABL_DT_FIXUP
 	bool "Restore the root node of a DT patched by Qualcomm ABL"
 	depends on OF

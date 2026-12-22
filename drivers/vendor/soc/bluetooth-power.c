@@ -34,7 +34,7 @@
 #include <linux/fs.h>
 
 #if !defined(CONFIG_BT_SLIM_QCA6390) && !defined(CONFIG_BTFM_SLIM_WCN3990)
-/* from btfm_slim_slave.h (BT SLIMbus audio not ported) */
+/* from btfm_slim_slave.h of msm-4.19 */
 #define QCA_HSP_SOC_ID_0100 0x400C0100
 #define QCA_HSP_SOC_ID_0110 0x400C0110
 #define QCA_HSP_SOC_ID_0200 0x400C0200
