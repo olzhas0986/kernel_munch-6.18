@@ -500,6 +500,9 @@ int dsi_display_config_ctrl_for_cont_splash(struct dsi_display *display);
  */
 int dsi_display_enable(struct dsi_display *display);
 
+/* refresh rate of the current mode, for the GPU governor */
+unsigned int dsi_panel_get_refresh_rate(void);
+
 /**
  * dsi_display_post_enable() - perform post enable operations.
  * @display:         Handle to display.

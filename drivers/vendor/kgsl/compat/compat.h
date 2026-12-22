@@ -45,7 +45,7 @@
 #define pm_qos_remove_request(r)	cpu_latency_qos_remove_request(r)
 #define nth_page(p, n)			((p) + (n))
 #define of_fdt_get_ddrtype()		8	/* munch has LPDDR5 */
-#define dsi_panel_get_refresh_rate()	60	/* the display stack is not ported yet */
+unsigned int dsi_panel_get_refresh_rate(void);	/* qcom-sde */
 /* the CAF per-node counters of GPU and unreclaimable memory: not kept */
 #define mod_node_page_state(pgdat, item, delta)	do { } while (0)
 #define NR_UNRECLAIMABLE_PAGES		0
