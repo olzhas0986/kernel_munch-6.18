@@ -31,7 +31,7 @@ static const struct {
 	/* Charge pumps and fuel gauge */
 	{ SOC "ac0000.geniqup/a8c000.i2c/i2c-11/11-", SOC "a8c000.i2c/i2c-2/2-" },
 	{ SOC "8c0000.geniqup/884000.i2c/i2c-15/15-", SOC "884000.i2c/i2c-3/3-" },
-	{ SOC "8c0000.geniqup/888000.i2c/i2c-16/16-", SOC "888000.i2c/i2c-4/4-" },
+	{ SOC "8c0000.geniqup/888000.i2c/i2c-4/4-", SOC "888000.i2c/i2c-4/4-" },
 	/* USB controller, modem */
 	{ SOC "a6f8800.ssusb/", SOC "a600000.ssusb/" },
 	{ SOC "1c10000.pcie/", SOC "1c10000.qcom,pcie/" },
