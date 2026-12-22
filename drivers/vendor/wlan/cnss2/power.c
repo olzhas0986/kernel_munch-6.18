@@ -5,6 +5,7 @@
 #include <linux/delay.h>
 #include <linux/of.h>
 #include <linux/of_gpio.h>
+#include <linux/pci-pwrctrl.h>
 #include <linux/pinctrl/consumer.h>
 #include <linux/regulator/consumer.h>
 #include <soc/qcom/cmd-db.h>
@@ -12,6 +13,7 @@
 #include "main.h"
 #include "debug.h"
 #include "bus.h"
+#include "pci.h"
 
 static struct cnss_vreg_cfg cnss_vreg_list[] = {
 	{"vdd-wlan-core", 1300000, 1300000, 0, 0, 0},
@@ -665,11 +667,9 @@ int cnss_get_pinctrl(struct cnss_plat_data *plat_priv)
 	pinctrl_info = &plat_priv->pinctrl_info;
 
 	pinctrl_info->pinctrl = devm_pinctrl_get(dev);
-	if (IS_ERR_OR_NULL(pinctrl_info->pinctrl)) {
-		/* 6.18: WLAN_EN/BT_EN belong to pwrseq-qcom-wcn */
+	/* 6.18: WLAN_EN belongs to pwrseq-qcom-wcn, there are no states here */
+	if (IS_ERR(pinctrl_info->pinctrl))
 		pinctrl_info->pinctrl = NULL;
-		goto out;
-	}
 
 	if (of_find_property(dev->of_node, BOOTSTRAP_GPIO, NULL)) {
 		pinctrl_info->bootstrap_active =
@@ -739,6 +739,18 @@ static int cnss_select_pinctrl_state(struct cnss_plat_data *plat_priv,
 		cnss_pr_err("plat_priv is NULL!\n");
 		ret = -ENODEV;
 		goto out;
+	}
+
+	/* 6.18: the rails and WLAN_EN belong to pwrseq-qcom-wcn */
+	if (plat_priv->bus_priv) {
+		struct cnss_pci_data *pci_priv = plat_priv->bus_priv;
+
+		ret = pci_pwrctrl_pwrseq_set_power(pci_priv->pci_dev, state);
+		if (ret) {
+			cnss_pr_err("Failed to power %s the device, err = %d\n",
+				    state ? "on" : "off", ret);
+			goto out;
+		}
 	}
 
 	pinctrl_info = &plat_priv->pinctrl_info;

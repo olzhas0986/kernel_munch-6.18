@@ -2068,116 +2068,6 @@ static int cnss_qca6174_ramdump(struct cnss_pci_data *pci_priv)
 	return cnss_do_ramdump(plat_priv);
 }
 
-/*
- * 6.18: QCA6390 power is held by pwrseq-qcom-wcn, so WLAN_EN no longer
- * cold-resets the SoC between cal / mission mode.  Do the SoC software
- * reset ath11k uses for the same chip (ath11k_pci_sw_reset()).
- */
-#define Q6390_PCIE_SOC_GLOBAL_RESET		0x3008
-#define Q6390_WLAON_WARM_SW_ENTRY		0x1f80504
-#define Q6390_WLAON_SOC_RESET_CAUSE_REG		0x01f8060c
-#define Q6390_PCIE_PCIE_PARF_LTSSM		0x1e081b0
-#define Q6390_PARM_LTSSM_VALUE			0x111
-#define Q6390_GCC_GCC_PCIE_HOT_RST		0x1e402bc
-#define Q6390_GCC_GCC_PCIE_HOT_RST_VAL		0x10
-#define Q6390_PCIE_PCIE_INT_ALL_CLEAR		0x1e08228
-#define Q6390_PCIE_TXVECDB			0x360
-#define Q6390_PCIE_TXVECSTATUS			0x368
-#define Q6390_PCIE_RXVECDB			0x394
-#define Q6390_PCIE_RXVECSTATUS			0x39C
-#define Q6390_MHICTRL				0x38
-#define Q6390_MHICTRL_RESET_MASK		0x2
-#define Q6390_QSERDES_SYSCLK_EN_SEL		0x01e0c0ac
-#define Q6390_PCS_OSC_DTCT_CONFIG_BASE		0x01e0c628
-
-static void cnss_q6390_set_link_reg(struct cnss_pci_data *pci_priv, u32 off,
-				    u32 value, u32 mask)
-{
-	u32 v = 0;
-	int i;
-
-	cnss_pci_reg_read(pci_priv, off, &v);
-	for (i = 0; (v & mask) != value && i < 10; i++) {
-		cnss_pci_reg_write(pci_priv, off, (v & ~mask) | value);
-		cnss_pci_reg_read(pci_priv, off, &v);
-		if ((v & mask) != value)
-			mdelay(2);
-	}
-	if ((v & mask) != value)
-		cnss_pr_err("Failed to set link reg 0x%x: 0x%x != 0x%x\n",
-			    off, v & mask, value);
-}
-
-static void cnss_qca6390_sw_reset(struct cnss_pci_data *pci_priv,
-				  bool power_on)
-{
-	u32 val = 0;
-	int i;
-
-	if (pci_priv->device_id != QCA6390_DEVICE_ID)
-		return;
-
-	mdelay(100);
-
-	if (power_on) {
-		cnss_pci_reg_read(pci_priv, Q6390_PCIE_PCIE_PARF_LTSSM, &val);
-		for (i = 0; val != Q6390_PARM_LTSSM_VALUE && i < 5; i++) {
-			if (val == 0xffffffff)
-				mdelay(5);
-			cnss_pci_reg_write(pci_priv, Q6390_PCIE_PCIE_PARF_LTSSM,
-					   Q6390_PARM_LTSSM_VALUE);
-			cnss_pci_reg_read(pci_priv, Q6390_PCIE_PCIE_PARF_LTSSM,
-					  &val);
-		}
-		cnss_pci_reg_read(pci_priv, Q6390_GCC_GCC_PCIE_HOT_RST, &val);
-		cnss_pci_reg_write(pci_priv, Q6390_GCC_GCC_PCIE_HOT_RST,
-				   val | Q6390_GCC_GCC_PCIE_HOT_RST_VAL);
-		mdelay(5);
-		cnss_pci_reg_write(pci_priv, Q6390_PCIE_PCIE_INT_ALL_CLEAR,
-				   0xffffffff);
-		cnss_q6390_set_link_reg(pci_priv, Q6390_QSERDES_SYSCLK_EN_SEL,
-					0x10, 0xffffffff);
-		cnss_q6390_set_link_reg(pci_priv,
-					Q6390_PCS_OSC_DTCT_CONFIG_BASE,
-					0x02, 0xff);
-		cnss_q6390_set_link_reg(pci_priv,
-					Q6390_PCS_OSC_DTCT_CONFIG_BASE + 0x4,
-					0x52, 0xff);
-		cnss_q6390_set_link_reg(pci_priv,
-					Q6390_PCS_OSC_DTCT_CONFIG_BASE + 0xc,
-					0xff, 0xff);
-	}
-
-	/* clear MHI vectors */
-	cnss_pci_reg_write(pci_priv, Q6390_PCIE_TXVECDB, 0);
-	cnss_pci_reg_write(pci_priv, Q6390_PCIE_TXVECSTATUS, 0);
-	cnss_pci_reg_write(pci_priv, Q6390_PCIE_RXVECDB, 0);
-	cnss_pci_reg_write(pci_priv, Q6390_PCIE_RXVECSTATUS, 0);
-
-	/* clear debug registers so Q6 does not take the warm path */
-	mdelay(10);
-	cnss_pci_reg_write(pci_priv, Q6390_WLAON_WARM_SW_ENTRY, 0);
-	mdelay(10);
-	cnss_pci_reg_read(pci_priv, Q6390_WLAON_SOC_RESET_CAUSE_REG, &val);
-
-	/* SoC global reset */
-	cnss_pci_reg_read(pci_priv, Q6390_PCIE_SOC_GLOBAL_RESET, &val);
-	cnss_pci_reg_write(pci_priv, Q6390_PCIE_SOC_GLOBAL_RESET, val | 1);
-	mdelay(10);
-	cnss_pci_reg_write(pci_priv, Q6390_PCIE_SOC_GLOBAL_RESET, val & ~1);
-	mdelay(10);
-	cnss_pci_reg_read(pci_priv, Q6390_PCIE_SOC_GLOBAL_RESET, &val);
-	if (val == 0xffffffff)
-		cnss_pr_err("Link down during SoC global reset\n");
-	/* window register is cleared by the reset */
-	pci_priv->remap_window = 0;
-
-	/* clear SYSERR left in MHISTATUS */
-	cnss_pci_reg_write(pci_priv, Q6390_MHICTRL, Q6390_MHICTRL_RESET_MASK);
-	mdelay(10);
-	cnss_pr_dbg("QCA6390 SoC sw reset done (power_on %d)\n", power_on);
-}
-
 static int cnss_qca6290_powerup(struct cnss_pci_data *pci_priv)
 {
 	int ret = 0;
@@ -2223,7 +2113,6 @@ retry:
 		goto power_off;
 	}
 
-	cnss_qca6390_sw_reset(pci_priv, true);
 	cnss_pci_set_wlaon_pwr_ctrl(pci_priv, false, false, false);
 	timeout = cnss_get_timeout(plat_priv, CNSS_TIMEOUT_QMI);
 
@@ -2305,7 +2194,6 @@ static int cnss_qca6290_shutdown(struct cnss_pci_data *pci_priv)
 
 	cnss_pci_set_wlaon_pwr_ctrl(pci_priv, false, true, do_force_wake);
 	cnss_pci_power_off_mhi(pci_priv);
-	cnss_qca6390_sw_reset(pci_priv, false);
 	ret = cnss_suspend_pci_link(pci_priv);
 	if (ret)
 		cnss_pr_err("Failed to suspend PCI link, err = %d\n", ret);
@@ -2800,6 +2688,17 @@ int cnss_pci_suspend_bus(struct cnss_pci_data *pci_priv)
 	if (pci_priv->pci_link_state == PCI_LINK_DOWN)
 		goto out;
 
+	if (pci_priv->drv_connected_last) {
+		/*
+		 * 6.18: the firmware fetches its pages from the DDR while it
+		 * sleeps. It asserts after 2 s in M3 and loses its state with
+		 * the link, so leave the device in M0, as msm-4.19 does with
+		 * mhi_pm_fast_suspend(). With a saved state the PCI core
+		 * leaves it in D0.
+		 */
+		return pci_save_state(pci_dev);
+	}
+
 	if (cnss_pci_set_mhi_state(pci_priv, CNSS_MHI_SUSPEND)) {
 		ret = -EAGAIN;
 		goto out;
@@ -2899,6 +2798,8 @@ static int cnss_pci_suspend(struct device *dev)
 			ret = -EAGAIN;
 			goto out;
 		}
+	} else {
+		pci_priv->drv_connected_last = 1;
 	}
 
 	set_bit(CNSS_IN_SUSPEND_RESUME, &plat_priv->driver_state);
@@ -3032,6 +2933,8 @@ static int cnss_pci_runtime_suspend(struct device *dev)
 			cnss_pr_dbg("Firmware does not support non-DRV suspend, reject\n");
 			return -EAGAIN;
 		}
+	} else {
+		pci_priv->drv_connected_last = 1;
 	}
 
 	cnss_pr_vdbg("Runtime suspend start\n");

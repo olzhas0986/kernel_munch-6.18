@@ -248,14 +248,12 @@ int msm_pcie_debug_info(struct pci_dev *dev, u32 option, u32 base,
 int msm_pcie_reg_dump(struct pci_dev *pci_dev, u8 *buff, u32 len);
 
 #else /* !CONFIG_PCI_MSM */
-/* 6.18: the RC (pcie-qcom) and QCA6390 power (pwrseq + pci-pwrctrl) are
- * handled upstream; the link is enumerated at boot and kept up, so the
- * msm_pcie controls cnss2 uses succeed as no-ops. */
-static inline int msm_pcie_pm_control(enum msm_pcie_pm_opt pm_opt, u32 busnr,
-			void *user, void *data, u32 options)
-{
-	return 0;
-}
+/* 6.18: on top of pcie-qcom, see compat/msm_pcie.c. The link is enumerated by
+ * the host driver, so the other controls succeed as no-ops. */
+int msm_pcie_pm_control(enum msm_pcie_pm_opt pm_opt, u32 busnr, void *user,
+			void *data, u32 options);
+int msm_pcie_register_event(struct msm_pcie_register_event *reg);
+int msm_pcie_deregister_event(struct msm_pcie_register_event *reg);
 
 static inline int msm_pcie_set_target_link_speed(u32 rc_idx,
 						u32 target_link_speed)
@@ -278,16 +276,6 @@ static inline int msm_pcie_l1ss_timeout_disable(struct pci_dev *pci_dev)
 }
 
 static inline int msm_pcie_l1ss_timeout_enable(struct pci_dev *pci_dev)
-{
-	return 0;
-}
-
-static inline int msm_pcie_register_event(struct msm_pcie_register_event *reg)
-{
-	return 0;
-}
-
-static inline int msm_pcie_deregister_event(struct msm_pcie_register_event *reg)
 {
 	return 0;
 }
