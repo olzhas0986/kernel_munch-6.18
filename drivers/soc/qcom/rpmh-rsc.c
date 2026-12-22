@@ -25,6 +25,7 @@
 #include <linux/pm_runtime.h>
 #include <linux/slab.h>
 #include <linux/spinlock.h>
+#include <linux/suspend.h>
 #include <linux/wait.h>
 
 #include <clocksource/arm_arch_timer.h>
@@ -806,8 +807,8 @@ void rpmh_rsc_write_next_wakeup(struct rsc_drv *drv)
 	if (!drv->tcs[CONTROL_TCS].num_tcs || !drv->genpd_nb.notifier_call)
 		return;
 
-	/* Set highest time when system (timekeeping) is suspended */
-	if (system_state == SYSTEM_SUSPEND)
+	/* Set highest time when system (timekeeping) is suspended, s2idle included */
+	if (system_state == SYSTEM_SUSPEND || idle_should_enter_s2idle())
 		goto exit;
 
 	/* Find the earliest hrtimer wakeup from online cpus */
