@@ -10,6 +10,7 @@
 #include <linux/of.h>
 #include <linux/pci.h>
 #include <linux/pcie-qcom.h>
+#include <linux/pm_domain.h>
 #include <linux/pm_runtime.h>
 #include <linux/slab.h>
 
@@ -21,6 +22,8 @@
 #define SDX55_MHI_BUSY_MS	100
 #define SDX55_MHI_XO_HZ		19200000
 #define SDX55_MHI_SFR_LEN	256
+/* As msm-4.19 */
+#define SDX55_MHI_IDLE_MS	250
 
 static struct pci_driver sdx55_mhi_driver;
 
@@ -43,15 +46,131 @@ static int sdx55_mhi_link_status(struct mhi_controller *controller, void *data)
 	return 0;
 }
 
+/*
+ * Runtime PM is that of the MHI device: the PCI core must not touch the config
+ * space of an endpoint whose link is with the ADSP.
+ */
+static struct device *sdx55_mhi_pm_dev(struct mhi_controller *controller)
+{
+	return &controller->mhi_dev->dev;
+}
+
 static int sdx55_mhi_runtime_get(struct mhi_controller *controller, void *data)
 {
-	pm_runtime_get_noresume(controller->dev);
+	pm_runtime_get(sdx55_mhi_pm_dev(controller));
 	return 0;
 }
 
 static void sdx55_mhi_runtime_put(struct mhi_controller *controller, void *data)
 {
-	pm_runtime_put_noidle(controller->dev);
+	pm_runtime_put_autosuspend(sdx55_mhi_pm_dev(controller));
+}
+
+/* Without the ADSP the link stays on, and so it does during a call. */
+static bool sdx55_mhi_may_suspend(struct mhi_controller *controller)
+{
+	struct sdx55_mhi_pci *priv = sdx55_mhi_controller_get_devdata(controller);
+
+	return priv->started && controller->ee == MHI_EE_AMSS &&
+	       !atomic_read(&controller->dev_wake) && sdx55_drv_connected();
+}
+
+static int sdx55_mhi_link_suspend(struct mhi_controller *controller)
+{
+	struct sdx55_mhi_pci *priv = sdx55_mhi_controller_get_devdata(controller);
+	int ret;
+
+	ret = qcom_pcie_drv_suspend(priv->pdev, sdx55_drv_request);
+	if (ret)
+		dev_warn_ratelimited(controller->dev, "the ADSP did not take the link: %d\n",
+				     ret);
+	priv->handed_over = !ret;
+
+	return ret;
+}
+
+static void sdx55_mhi_link_resume(struct mhi_controller *controller)
+{
+	struct sdx55_mhi_pci *priv = sdx55_mhi_controller_get_devdata(controller);
+	int ret;
+
+	priv->handed_over = false;
+	ret = qcom_pcie_drv_resume(priv->pdev, sdx55_drv_request);
+	if (ret)
+		dev_err(controller->dev, "the ADSP did not return the link: %d\n", ret);
+}
+
+static int sdx55_mhi_runtime_suspend(struct device *dev)
+{
+	struct mhi_controller *controller = sdx55_to_mhi_device(dev)->mhi_cntrl;
+
+	guard(mutex)(&controller->pm_mutex);
+
+	if (!sdx55_mhi_may_suspend(controller) ||
+	    sdx55_mhi_pm_fast_suspend(controller, true))
+		goto busy;
+
+	if (!sdx55_mhi_link_suspend(controller))
+		return 0;
+
+	sdx55_mhi_pm_fast_resume(controller, true);
+busy:
+	pm_runtime_mark_last_busy(dev);
+	return -EBUSY;
+}
+
+static int sdx55_mhi_runtime_resume(struct device *dev)
+{
+	struct mhi_controller *controller = sdx55_to_mhi_device(dev)->mhi_cntrl;
+	int ret;
+
+	guard(mutex)(&controller->pm_mutex);
+
+	sdx55_mhi_link_resume(controller);
+	ret = sdx55_mhi_pm_fast_resume(controller, true);
+	if (ret)
+		dev_err(controller->dev, "failed to resume MHI: %d\n", ret);
+
+	return 0;
+}
+
+static struct dev_pm_domain sdx55_mhi_pm_domain = {
+	.ops = {
+		RUNTIME_PM_OPS(sdx55_mhi_runtime_suspend, sdx55_mhi_runtime_resume, NULL)
+	},
+};
+
+static void sdx55_mhi_pm_init(struct mhi_controller *controller)
+{
+	struct device *dev = sdx55_mhi_pm_dev(controller);
+
+	dev_pm_domain_set(dev, &sdx55_mhi_pm_domain);
+	pm_runtime_set_autosuspend_delay(dev, SDX55_MHI_IDLE_MS);
+	pm_runtime_use_autosuspend(dev);
+	/* Until the modem runs its own firmware. */
+	pm_runtime_get_noresume(dev);
+	pm_runtime_set_active(dev);
+	pm_runtime_enable(dev);
+}
+
+static void sdx55_mhi_pm_deinit(struct mhi_controller *controller)
+{
+	struct device *dev = sdx55_mhi_pm_dev(controller);
+
+	pm_runtime_disable(dev);
+	pm_runtime_set_suspended(dev);
+	pm_runtime_put_noidle(dev);
+	pm_runtime_dont_use_autosuspend(dev);
+	dev_pm_domain_set(dev, NULL);
+}
+
+/* Bring the link back if it is with the ADSP. */
+void sdx55_mhi_pci_wake(struct mhi_controller *controller)
+{
+	struct device *dev = sdx55_mhi_pm_dev(controller);
+
+	pm_runtime_get_sync(dev);
+	pm_runtime_put_autosuspend(dev);
 }
 
 /*
@@ -112,8 +231,15 @@ static void sdx55_mhi_status(struct mhi_controller *controller, void *data,
 	if (!ret)
 		ret = pci_enable_link_state(priv->pdev, PCIE_LINK_STATE_L1 |
 					    PCIE_LINK_STATE_L1_1 | PCIE_LINK_STATE_L1_2);
-	if (ret)
+	if (ret) {
 		dev_err(controller->dev, "the modem link will not sleep: %d\n", ret);
+		return;
+	}
+
+	if (!priv->runtime_pm) {
+		priv->runtime_pm = true;
+		sdx55_mhi_runtime_put(controller, data);
+	}
 }
 
 static int sdx55_mhi_keep_link_active(struct mhi_controller *controller, void *data)
@@ -187,10 +313,13 @@ int sdx55_mhi_pci_start(struct mhi_controller *controller)
 void sdx55_mhi_pci_stop(struct mhi_controller *controller, bool graceful)
 {
 	struct sdx55_mhi_pci *priv = sdx55_mhi_controller_get_devdata(controller);
+	struct device *dev = sdx55_mhi_pm_dev(controller);
 	bool link_valid;
 
 	if (!priv->started)
 		return;
+
+	pm_runtime_get_sync(dev);
 
 	/* Stop endpoint DMA before unmapping channels and freeing contexts. */
 	link_valid = sdx55_pcie_link_valid(priv->pdev);
@@ -198,6 +327,11 @@ void sdx55_mhi_pci_stop(struct mhi_controller *controller, bool graceful)
 		pci_clear_master(priv->pdev);
 	sdx55_mhi_power_down(controller, graceful && link_valid);
 	priv->started = false;
+
+	/* The next start needs one reference, see sdx55_mhi_pm_init(). */
+	if (!priv->runtime_pm)
+		pm_runtime_put_noidle(dev);
+	priv->runtime_pm = false;
 }
 
 static void sdx55_mhi_log_pci_msi(struct pci_dev *pdev)
@@ -315,9 +449,10 @@ static int sdx55_mhi_pci_probe(struct pci_dev *pdev, const struct pci_device_id 
 		goto free_vectors;
 	}
 
+	sdx55_mhi_pm_init(controller);
 	ret = sdx55_mhi_async_power_up(controller);
 	if (ret)
-		goto free_saved_state;
+		goto stop_pm;
 
 	priv->started = true;
 	priv->no_d3 = pdev->dev_flags & PCI_DEV_FLAGS_NO_D3;
@@ -325,7 +460,8 @@ static int sdx55_mhi_pci_probe(struct pci_dev *pdev, const struct pci_device_id 
 	pci_set_drvdata(pdev, controller);
 	return 0;
 
-free_saved_state:
+stop_pm:
+	sdx55_mhi_pm_deinit(controller);
 	kfree(priv->saved_state);
 free_vectors:
 	pci_free_irq_vectors(pdev);
@@ -342,6 +478,7 @@ static void sdx55_mhi_pci_remove(struct pci_dev *pdev)
 	struct sdx55_mhi_pci *priv = sdx55_mhi_controller_get_devdata(controller);
 
 	sdx55_mhi_pci_stop(controller, true);
+	sdx55_mhi_pm_deinit(controller);
 	pci_set_drvdata(pdev, NULL);
 	kfree(priv->saved_state);
 	pci_free_irq_vectors(pdev);
@@ -350,6 +487,94 @@ static void sdx55_mhi_pci_remove(struct pci_dev *pdev)
 		pdev->dev_flags &= ~PCI_DEV_FLAGS_NO_D3;
 	sdx55_mhi_free_controller(controller);
 }
+
+static int sdx55_mhi_pci_suspend(struct device *dev)
+{
+	struct mhi_controller *controller = dev_get_drvdata(dev);
+	struct sdx55_mhi_pci *priv = sdx55_mhi_controller_get_devdata(controller);
+	int ret;
+
+	/* The PCI core needs the config space until the noirq phase. */
+	pm_runtime_get_sync(sdx55_mhi_pm_dev(controller));
+
+	guard(mutex)(&controller->pm_mutex);
+
+	/*
+	 * Without the ADSP the link stays on. The same goes for a client that
+	 * holds the modem awake. During a call it is the audio driver: the ADSP
+	 * exchanges the voice over this link while the CPUs sleep.
+	 */
+	if (!sdx55_mhi_may_suspend(controller))
+		return 0;
+
+	ret = sdx55_mhi_pm_fast_suspend(controller, true);
+	if (ret == -EBUSY) {
+		sdx55_mhi_runtime_put(controller, priv);
+		return ret;
+	}
+	/* A modem in an error state must not keep the system awake. */
+	if (ret)
+		dev_warn(dev, "failed to suspend MHI: %d\n", ret);
+	priv->fast_suspended = !ret;
+
+	return 0;
+}
+
+static int sdx55_mhi_pci_resume(struct device *dev)
+{
+	struct mhi_controller *controller = dev_get_drvdata(dev);
+	struct sdx55_mhi_pci *priv = sdx55_mhi_controller_get_devdata(controller);
+	int ret = 0;
+
+	guard(mutex)(&controller->pm_mutex);
+
+	if (priv->fast_suspended) {
+		ret = sdx55_mhi_pm_fast_resume(controller, true);
+		if (ret)
+			dev_err(dev, "failed to resume MHI: %d\n", ret);
+	}
+	priv->fast_suspended = false;
+	sdx55_mhi_runtime_put(controller, priv);
+
+	return ret;
+}
+
+/*
+ * The ADSP gets the link after the PCI core has suspended the Root Port and
+ * gives it back before the core resumes it.
+ */
+static int sdx55_mhi_pci_suspend_noirq(struct device *dev)
+{
+	struct sdx55_mhi_pci *priv = sdx55_mhi_controller_get_devdata(dev_get_drvdata(dev));
+	struct pci_dev *pdev = priv->pdev;
+	int ret;
+
+	/* With the state saved, the PCI core leaves the device alone. */
+	ret = pci_save_state(pdev);
+	if (ret || !priv->fast_suspended)
+		return ret;
+
+	sdx55_mhi_link_suspend(dev_get_drvdata(dev));
+	pdev->skip_bus_pm = true;
+
+	return 0;
+}
+
+static int sdx55_mhi_pci_resume_noirq(struct device *dev)
+{
+	struct sdx55_mhi_pci *priv = sdx55_mhi_controller_get_devdata(dev_get_drvdata(dev));
+
+	if (priv->handed_over)
+		sdx55_mhi_link_resume(dev_get_drvdata(dev));
+
+	return 0;
+}
+
+static const struct dev_pm_ops sdx55_mhi_pci_pm_ops = {
+	SYSTEM_SLEEP_PM_OPS(sdx55_mhi_pci_suspend, sdx55_mhi_pci_resume)
+	NOIRQ_SYSTEM_SLEEP_PM_OPS(sdx55_mhi_pci_suspend_noirq,
+				  sdx55_mhi_pci_resume_noirq)
+};
 
 static const struct pci_device_id sdx55_mhi_pci_ids[] = {
 	{ PCI_DEVICE(SDX55_PCI_VENDOR, SDX55_PCI_DEVICE) },
@@ -362,6 +587,7 @@ static struct pci_driver sdx55_mhi_driver = {
 	.id_table = sdx55_mhi_pci_ids,
 	.probe = sdx55_mhi_pci_probe,
 	.remove = sdx55_mhi_pci_remove,
+	.driver.pm = pm_sleep_ptr(&sdx55_mhi_pci_pm_ops),
 };
 module_pci_driver(sdx55_mhi_driver);
 

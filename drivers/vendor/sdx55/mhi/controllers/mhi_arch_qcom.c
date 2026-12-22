@@ -45,3 +45,14 @@ void sdx55_mhi_arch_crash(struct pci_dev *pdev)
 	}
 	device_unlock(&pdev->dev);
 }
+
+void sdx55_mhi_arch_wake(struct pci_dev *pdev)
+{
+	struct mhi_controller *controller;
+
+	device_lock(&pdev->dev);
+	controller = sdx55_mhi_pci_controller(pdev);
+	if (controller)
+		sdx55_mhi_pci_wake(controller);
+	device_unlock(&pdev->dev);
+}

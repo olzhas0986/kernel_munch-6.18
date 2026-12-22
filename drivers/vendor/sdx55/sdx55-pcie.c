@@ -70,6 +70,18 @@ static struct pci_dev *sdx55_pcie_get_endpoint(void)
 	return pdev;
 }
 
+/* Take the link back from the ADSP. */
+void sdx55_pcie_wake_link(void)
+{
+	struct pci_dev *pdev = sdx55_pcie_get_endpoint();
+
+	if (!pdev)
+		return;
+
+	sdx55_mhi_arch_wake(pdev);
+	pci_dev_put(pdev);
+}
+
 static void sdx55_pcie_rescan(struct sdx55_pcie *host)
 {
 	struct pci_dev *port;
@@ -112,6 +124,7 @@ static void sdx55_pcie_scan(struct work_struct *work)
 		goto unlock;
 
 	pci_lock_rescan_remove();
+	sdx55_pcie_wake_link();
 	if (host->needs_reset ||
 	    (host->attempts == SDX55_RESCAN_ATTEMPTS && !sdx55_pcie_wait_link_up(host))) {
 		host->retrain(host->pci);

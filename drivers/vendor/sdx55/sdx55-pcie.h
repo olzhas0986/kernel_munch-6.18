@@ -31,5 +31,9 @@ static inline void sdx55_pcie_host_ready(struct sdx55_pcie *host) {}
 
 bool sdx55_pcie_is_endpoint(struct pci_dev *pdev);
 bool sdx55_pcie_link_valid(struct pci_dev *pdev);
+void sdx55_pcie_wake_link(void);
+
+bool sdx55_drv_connected(void);
+int sdx55_drv_request(bool enable);
 
 #endif

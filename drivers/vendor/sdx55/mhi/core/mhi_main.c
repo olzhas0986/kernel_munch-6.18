@@ -10,6 +10,7 @@
 #include <linux/ktime.h>
 #include <linux/of.h>
 #include <linux/module.h>
+#include <linux/pm_runtime.h>
 #include <linux/skbuff.h>
 #include <linux/slab.h>
 #include "../mhi.h"
@@ -1661,6 +1662,8 @@ irqreturn_t sdx55_mhi_msi_handlr(int irq_number, void *dev)
 	/* confirm ER has pending events to process before scheduling work */
 	if (READ_ONCE(mhi_cntrl->power_down) || ev_ring->rp == dev_rp)
 		return IRQ_HANDLED;
+
+	pm_runtime_mark_last_busy(&mhi_cntrl->mhi_dev->dev);
 
 	/* client managed event ring, notify pending data */
 	if (mhi_event->cl_manage) {

@@ -314,6 +314,7 @@ struct qcom_pcie {
 	bool use_pm_opp;
 	struct pci_saved_state *port_state;
 	struct sdx55_pcie *sdx55;
+	enum pci_bus_speed drv_speed;		/* before the hand-over */
 };
 
 #define to_qcom_pcie(x)		dev_get_drvdata((x)->dev)
@@ -2503,12 +2504,21 @@ int qcom_pcie_drv_suspend(struct pci_dev *endpoint, int (*request)(bool enable))
 	if (ret)
 		return ret;
 
-	ret = pci_save_state(port);
+	/* As msm-4.19, the other processor only gets a link at Gen1. */
+	pcie_update_link_speed(port->subordinate);
+	pcie->drv_speed = port->subordinate->cur_bus_speed;
+	ret = qcom_pcie_set_link_speed(endpoint, PCIE_SPEED_2_5GT);
 	if (ret)
 		return ret;
+
+	ret = pci_save_state(port);
+	if (ret)
+		goto restore_speed;
 	pcie->port_state = pci_store_saved_state(port);
-	if (!pcie->port_state)
-		return -ENOMEM;
+	if (!pcie->port_state) {
+		ret = -ENOMEM;
+		goto restore_speed;
+	}
 
 	disable_irq(port->irq);
 	dw_pcie_set_suspended(pci, true);
@@ -2521,11 +2531,15 @@ int qcom_pcie_drv_suspend(struct pci_dev *endpoint, int (*request)(bool enable))
 		pci_load_and_free_saved_state(port, &pcie->port_state);
 		pci_restore_state(port);
 		enable_irq(port->irq);
-		return ret;
+		goto restore_speed;
 	}
 
 	qcom_pcie_drv_release(pcie, slot);
 	return 0;
+
+restore_speed:
+	qcom_pcie_set_link_speed(endpoint, pcie->drv_speed);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(qcom_pcie_drv_suspend);
 
@@ -2560,6 +2574,6 @@ int qcom_pcie_drv_resume(struct pci_dev *endpoint, int (*request)(bool enable))
 	pci_restore_state(port);
 	enable_irq(port->irq);
 
-	return ret;
+	return qcom_pcie_set_link_speed(endpoint, pcie->drv_speed) ?: ret;
 }
 EXPORT_SYMBOL_GPL(qcom_pcie_drv_resume);
