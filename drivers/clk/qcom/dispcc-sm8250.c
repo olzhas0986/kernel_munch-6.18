@@ -715,7 +715,7 @@ static struct clk_branch disp_cc_mdss_ahb_clk = {
 
 static struct clk_branch disp_cc_mdss_byte0_clk = {
 	.halt_reg = 0x2028,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_VOTED,
 	.clkr = {
 		.enable_reg = 0x2028,
 		.enable_mask = BIT(0),
@@ -733,7 +733,7 @@ static struct clk_branch disp_cc_mdss_byte0_clk = {
 
 static struct clk_branch disp_cc_mdss_byte0_intf_clk = {
 	.halt_reg = 0x202c,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_VOTED,
 	.clkr = {
 		.enable_reg = 0x202c,
 		.enable_mask = BIT(0),
@@ -1039,7 +1039,7 @@ static struct clk_branch disp_cc_mdss_non_gdsc_ahb_clk = {
 
 static struct clk_branch disp_cc_mdss_pclk0_clk = {
 	.halt_reg = 0x2004,
-	.halt_check = BRANCH_HALT,
+	.halt_check = BRANCH_HALT_VOTED,
 	.clkr = {
 		.enable_reg = 0x2004,
 		.enable_mask = BIT(0),
