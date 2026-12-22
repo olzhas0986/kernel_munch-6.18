@@ -9,6 +9,7 @@
 #include <linux/platform_device.h>
 #include <linux/clk-provider.h>
 #include <linux/interconnect-clk.h>
+#include <linux/pm_domain.h>
 #include <linux/pm_runtime.h>
 #include <linux/reset-controller.h>
 #include <linux/of.h>
@@ -321,6 +322,17 @@ static void qcom_cc_clk_regs_configure(struct device *dev, const struct qcom_cc_
 		data->clk_regs_configure(dev, regmap);
 }
 
+/*
+ * genpd installs its own sync_state() for a provider without one. The clock
+ * core then holds the clocks that the boot loader left on until sync_state(),
+ * but the genpd callback does not release them. Do both.
+ */
+static void qcom_cc_sync_state(struct device *dev)
+{
+	of_genpd_sync_state(dev->of_node);
+	clk_sync_state(dev);
+}
+
 int qcom_cc_really_probe(struct device *dev,
 			 const struct qcom_cc_desc *desc, struct regmap *regmap)
 {
@@ -372,6 +384,8 @@ int qcom_cc_really_probe(struct device *dev,
 		goto put_rpm;
 
 	if (desc->gdscs && desc->num_gdscs) {
+		dev_set_drv_sync_state(dev, qcom_cc_sync_state);
+
 		scd = devm_kzalloc(dev, sizeof(*scd), GFP_KERNEL);
 		if (!scd) {
 			ret = -ENOMEM;
