@@ -127,7 +127,6 @@ static int sdx55_mhi_bw_scale(struct mhi_controller *controller,
 			      struct mhi_link_info *link_info)
 {
 	struct sdx55_mhi_pci *priv = sdx55_mhi_controller_get_devdata(controller);
-	struct pci_dev *port = pcie_find_root_port(priv->pdev);
 	enum pci_bus_speed speed;
 
 	switch (link_info->target_link_speed) {
@@ -144,7 +143,7 @@ static int sdx55_mhi_bw_scale(struct mhi_controller *controller,
 		return -EINVAL;
 	}
 
-	return port ? pcie_set_target_speed(port, speed, false) : -ENODEV;
+	return qcom_pcie_set_link_speed(priv->pdev, speed);
 }
 
 static u64 sdx55_mhi_time_get(struct mhi_controller *controller, void *data)

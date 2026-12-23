@@ -28,6 +28,7 @@
 #include <linux/pm_opp.h>
 #include <linux/pm_runtime.h>
 #include <linux/platform_device.h>
+#include <linux/pm_domain.h>
 #include <linux/phy/pcie.h>
 #include <linux/phy/phy.h>
 #include <linux/regulator/consumer.h>
@@ -35,6 +36,8 @@
 #include <linux/slab.h>
 #include <linux/types.h>
 #include <linux/units.h>
+
+#include <dt-bindings/power/qcom,rpmhpd.h>
 
 #include "../../pci.h"
 #include "../pci-host-common.h"
@@ -399,6 +402,25 @@ static int qcom_pcie_start_link(struct dw_pcie *pci)
 	return 0;
 }
 
+/*
+ * As msm-4.19: only a link at Gen3 needs nominal CX. The slower ones need no
+ * more than the reference clock of the PHYs, which runs at 100 MHz.
+ */
+static void qcom_pcie_sdx55_set_cx(struct qcom_pcie *pcie, u32 speed)
+{
+	int ret;
+
+	if (!pcie->sdx55)
+		return;
+
+	ret = dev_pm_genpd_set_performance_state(pcie->pci->dev,
+						 speed >= PCI_EXP_LNKSTA_CLS_8_0GB ?
+						 RPMH_REGULATOR_LEVEL_NOM :
+						 RPMH_REGULATOR_LEVEL_SVS);
+	if (ret)
+		dev_err(pcie->pci->dev, "failed to set the CX level: %d\n", ret);
+}
+
 static void qcom_pcie_sdx55_retrain(struct dw_pcie *pci)
 {
 	struct qcom_pcie *pcie = to_qcom_pcie(pci);
@@ -408,6 +430,7 @@ static void qcom_pcie_sdx55_retrain(struct dw_pcie *pci)
 	if (pci->suspended)
 		return;
 
+	qcom_pcie_sdx55_set_cx(pcie, PCI_EXP_LNKSTA_CLS_8_0GB);
 	val = readl(pcie->parf + PARF_LTSSM);
 	writel(val & ~LTSSM_EN, pcie->parf + PARF_LTSSM);
 	qcom_ep_reset_assert(pcie);
@@ -1663,6 +1686,7 @@ static void qcom_pcie_icc_opp_update(struct qcom_pcie *pcie)
 			dev_err(pci->dev, "Failed to set bandwidth for PCIe-MEM interconnect path: %d\n",
 				ret);
 		}
+		qcom_pcie_sdx55_set_cx(pcie, speed);
 	} else if (pcie->use_pm_opp) {
 		freq_mbps = pcie_dev_speed_mbps(pcie_link_speed[speed]);
 		if (freq_mbps < 0)
@@ -2329,6 +2353,7 @@ int qcom_pcie_link_resume(struct pci_dev *endpoint)
 		goto err_icc_mem;
 
 	dw_pcie_set_suspended(pci, false);
+	qcom_pcie_sdx55_set_cx(pcie, PCI_EXP_LNKSTA_CLS_8_0GB);
 
 	ret = dw_pcie_setup_rc(&pci->pp);
 	if (ret)
@@ -2365,6 +2390,32 @@ err_put:
 	return ret;
 }
 EXPORT_SYMBOL_GPL(qcom_pcie_link_resume);
+
+/**
+ * qcom_pcie_set_link_speed - change the speed of a link and the votes for it
+ * @endpoint: the only device below the Root Port
+ * @speed: the new speed
+ */
+int qcom_pcie_set_link_speed(struct pci_dev *endpoint, enum pci_bus_speed speed)
+{
+	struct qcom_pcie *pcie = qcom_pcie_from_endpoint(endpoint);
+	struct pci_dev *port = pcie_find_root_port(endpoint);
+	int ret;
+
+	if (!pcie || !port)
+		return -ENODEV;
+
+	pcie_update_link_speed(port->subordinate);
+
+	/* Up before the change, down after it. */
+	if (speed >= PCIE_SPEED_8_0GT)
+		qcom_pcie_sdx55_set_cx(pcie, PCI_EXP_LNKSTA_CLS_8_0GB);
+	ret = pcie_set_target_speed(port, speed, false);
+	qcom_pcie_icc_opp_update(pcie);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(qcom_pcie_set_link_speed);
 
 /* The link leaves L1.2 on its own only while these clocks and refgen run. */
 static const char * const qcom_pcie_drv_kept_clks[] = { "ref", "tbu", "ddrss_sf_tbu" };
