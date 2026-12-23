@@ -27,13 +27,6 @@
 	};
 };
 
-&intc {
-	/* PCIe2 uses GICD_SETSPI_NSR at 0x17a10040 for SPIs 832-863. */
-	mbi-alias = <0x0 0x17a10000>;
-	mbi-ranges = <864 32>;
-	msi-controller;
-};
-
 &pcie2 {
 	qcom,boot-option = <1>;
 	msi-map = <0x0 &intc 0x0 0x1>, <0x100 &intc 0x100 0x1>;
