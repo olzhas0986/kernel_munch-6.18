@@ -168,6 +168,9 @@ static int __maybe_unused qcom_mhi_qrtr_pm_suspend_late(struct device *dev)
 	struct mhi_device *mhi_dev = container_of(dev, struct mhi_device, dev);
 	enum mhi_state state;
 
+	if (mhi_pm_fast_suspended(mhi_dev->mhi_cntrl))
+		return 0;
+
 	state = mhi_get_mhi_state(mhi_dev->mhi_cntrl);
 	/*
 	 * If the device is in suspend state, then no need for the
@@ -186,6 +189,9 @@ static int __maybe_unused qcom_mhi_qrtr_pm_resume_early(struct device *dev)
 	struct mhi_device *mhi_dev = container_of(dev, struct mhi_device, dev);
 	enum mhi_state state;
 	int rc;
+
+	if (mhi_pm_fast_suspended(mhi_dev->mhi_cntrl))
+		return 0;
 
 	state = mhi_get_mhi_state(mhi_dev->mhi_cntrl);
 	/*
