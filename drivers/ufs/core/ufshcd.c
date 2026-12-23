@@ -9517,15 +9517,20 @@ static struct ufs_hba_variant_params ufs_hba_vps = {
 };
 
 /*
- * The query ioctl of the Qualcomm downstream kernels, read-only.
+ * The query ioctl of the Qualcomm downstream kernels.
  *
  * Android's vendor RPMB service (librpmb, run by qseecomd) finds the RPMB
  * well-known LU and its size by issuing UFS_IOCTL_QUERY on the SCSI generic
  * node of that LU, and refuses to start any QSEECOM listener when it cannot.
- * Only the read opcodes are accepted: the downstream driver also lets user
- * space set bBootLunEn, which is not something to hand out here.
+ *
+ * The boot control service switches the A/B slot with it: the slot is in the
+ * partition tables and in bBootLunEn, the LU with the first boot loader. That
+ * attribute is the only thing user space may write, and never with 0, which
+ * would leave the phone without a boot LU.
  */
 #define UFS_IOCTL_QUERY			0x5388
+#define UFS_BOOT_LU_A			1
+#define UFS_BOOT_LU_B			2
 
 struct ufs_ioctl_query_data {
 	__u32 opcode;
@@ -9603,6 +9608,19 @@ static int ufshcd_query_ioctl(struct ufs_hba *hba, u8 lun, void __user *buffer)
 		data.buf_size = sizeof(att);
 		out = &att;
 		break;
+	case UPIU_QUERY_OPCODE_WRITE_ATTR:
+		if (!capable(CAP_SYS_RAWIO))
+			return -EPERM;
+		/* user space gives the size of its whole buffer, 32 bytes */
+		if (data.idn != QUERY_ATTR_IDN_BOOT_LU_EN ||
+		    data.buf_size < sizeof(att))
+			return -EINVAL;
+		if (copy_from_user(&att, buffer + sizeof(data), sizeof(att)))
+			return -EFAULT;
+		if (att != UFS_BOOT_LU_A && att != UFS_BOOT_LU_B)
+			return -EINVAL;
+		return ufshcd_query_attr(hba, data.opcode, data.idn, 0, 0,
+					 &att);
 	case UPIU_QUERY_OPCODE_READ_FLAG:
 		switch (data.idn) {
 		case QUERY_FLAG_IDN_FDEVICEINIT:
