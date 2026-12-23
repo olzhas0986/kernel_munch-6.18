@@ -16846,8 +16846,7 @@ static void hdd_update_ol_config(struct hdd_context *hdd_ctx)
 static void hdd_populate_runtime_cfg(struct hdd_context *hdd_ctx,
 				     struct hif_config_info *cfg)
 {
-	/* 6.18: no pci-msm DRV / WAKE# path for D3hot RTPM; keep link up like ath11k */
-	cfg->enable_runtime_pm = 0;
+	cfg->enable_runtime_pm = hdd_ctx->config->runtime_pm;
 	cfg->runtime_pm_delay =
 		ucfg_pmo_get_runtime_pm_delay(hdd_ctx->psoc);
 }

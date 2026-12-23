@@ -9,6 +9,7 @@
 #include <linux/msi.h>
 #include <linux/of.h>
 #include <linux/of_reserved_mem.h>
+#include <linux/pm_domain.h>
 #include <linux/pm_runtime.h>
 #include <linux/memblock.h>
 #include <linux/completion.h>
@@ -3021,6 +3022,22 @@ static int cnss_pci_runtime_idle(struct device *dev)
 	return -EBUSY;
 }
 
+/*
+ * 6.18: before runtime_resume() of the driver the PCI core restores the config
+ * space, but the link is still with the ADSP then. So leave out the PCI core at
+ * runtime, there is nothing for it to do with a device that stays in D0.
+ */
+static struct dev_pm_domain cnss_pci_pm_domain;
+
+static void cnss_pci_set_pm_domain(struct device *dev)
+{
+	cnss_pci_pm_domain.ops = *dev->bus->pm;
+	cnss_pci_pm_domain.ops.runtime_suspend = cnss_pci_runtime_suspend;
+	cnss_pci_pm_domain.ops.runtime_resume = cnss_pci_runtime_resume;
+	cnss_pci_pm_domain.ops.runtime_idle = cnss_pci_runtime_idle;
+	dev_pm_domain_set(dev, &cnss_pci_pm_domain);
+}
+
 int cnss_wlan_pm_control(struct device *dev, bool vote)
 {
 	struct pci_dev *pci_dev = to_pci_dev(dev);
@@ -3238,6 +3255,13 @@ int cnss_auto_suspend(struct device *dev)
 		return ret;
 	}
 
+	ret = cnss_pci_link_to_drv(pci_priv);
+	if (ret) {
+		cnss_pci_resume_bus(pci_priv);
+		mutex_unlock(&pci_priv->bus_lock);
+		return ret;
+	}
+
 	cnss_pci_set_auto_suspended(pci_priv, 1);
 	mutex_unlock(&pci_priv->bus_lock);
 
@@ -3267,6 +3291,7 @@ int cnss_auto_resume(struct device *dev)
 		return -ENODEV;
 
 	mutex_lock(&pci_priv->bus_lock);
+	cnss_pci_link_from_drv(pci_priv);
 	ret = cnss_pci_resume_bus(pci_priv);
 	if (ret) {
 		mutex_unlock(&pci_priv->bus_lock);
@@ -4980,6 +5005,8 @@ static int cnss_pci_probe(struct pci_dev *pci_dev,
 	if (ret)
 		goto unregister_ramdump;
 
+	cnss_pci_set_pm_domain(dev);
+
 	ret = cnss_reg_pci_event(pci_priv);
 	if (ret) {
 		cnss_pr_err("Failed to register PCI event, err = %d\n", ret);
@@ -5043,6 +5070,7 @@ disable_bus:
 dereg_pci_event:
 	cnss_dereg_pci_event(pci_priv);
 deinit_smmu:
+	dev_pm_domain_set(dev, NULL);
 	cnss_pci_deinit_smmu(pci_priv);
 unregister_ramdump:
 	cnss_unregister_ramdump(plat_priv);
@@ -5079,6 +5107,7 @@ static void cnss_pci_remove(struct pci_dev *pci_dev)
 
 	cnss_pci_disable_bus(pci_priv);
 	cnss_dereg_pci_event(pci_priv);
+	dev_pm_domain_set(&pci_dev->dev, NULL);
 	cnss_pci_deinit_smmu(pci_priv);
 	if (plat_priv) {
 		cnss_unregister_ramdump(plat_priv);
