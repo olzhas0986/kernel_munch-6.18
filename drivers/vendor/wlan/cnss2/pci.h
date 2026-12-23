@@ -91,6 +91,7 @@ struct cnss_pci_data {
 	atomic_t auto_suspended;
 	atomic_t drv_connected;
 	u8 drv_connected_last;
+	u8 link_with_drv;
 	u16 def_link_speed;
 	u16 def_link_width;
 	struct completion wake_event;

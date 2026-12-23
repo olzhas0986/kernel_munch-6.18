@@ -2618,8 +2618,6 @@ static void cnss_misc_deinit(struct cnss_plat_data *plat_priv)
 static void cnss_init_control_params(struct cnss_plat_data *plat_priv)
 {
 	plat_priv->ctrl_params.quirks = CNSS_QUIRKS_DEFAULT;
-	/* 6.18: no pci-msm to ask about DRV, see cnss_pci_suspend_bus() */
-	plat_priv->ctrl_params.quirks |= BIT(DISABLE_DRV);
 	if (of_property_read_bool(plat_priv->plat_dev->dev.of_node,
 				  "cnss-daemon-support"))
 		plat_priv->ctrl_params.quirks |= BIT(ENABLE_DAEMON_SUPPORT);

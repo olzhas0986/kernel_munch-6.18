@@ -1213,7 +1213,7 @@ static int cnss_pci_set_mhi_state(struct cnss_pci_data *pci_priv,
 	case CNSS_MHI_SUSPEND:
 		mutex_lock(&pci_priv->mhi_ctrl->pm_mutex);
 		if (pci_priv->drv_connected_last) {
-			ret = mhi_pm_suspend(pci_priv->mhi_ctrl);
+			ret = mhi_pm_fast_suspend(pci_priv->mhi_ctrl);
 		} else {
 			ret = mhi_pm_suspend(pci_priv->mhi_ctrl);
 			/* in some corner case, when cnss try to suspend,
@@ -1233,7 +1233,7 @@ static int cnss_pci_set_mhi_state(struct cnss_pci_data *pci_priv,
 		mutex_lock(&pci_priv->mhi_ctrl->pm_mutex);
 		if (pci_priv->drv_connected_last) {
 			cnss_pci_prevent_l1(&pci_priv->pci_dev->dev);
-			ret = mhi_pm_resume(pci_priv->mhi_ctrl);
+			ret = mhi_pm_fast_resume(pci_priv->mhi_ctrl);
 			cnss_pci_allow_l1(&pci_priv->pci_dev->dev);
 		} else {
 			ret = mhi_pm_resume(pci_priv->mhi_ctrl);
@@ -2688,24 +2688,20 @@ int cnss_pci_suspend_bus(struct cnss_pci_data *pci_priv)
 	if (pci_priv->pci_link_state == PCI_LINK_DOWN)
 		goto out;
 
-	if (pci_priv->drv_connected_last) {
-		/*
-		 * 6.18: the firmware fetches its pages from the DDR while it
-		 * sleeps. It asserts after 2 s in M3 and loses its state with
-		 * the link, so leave the device in M0, as msm-4.19 does with
-		 * mhi_pm_fast_suspend(). With a saved state the PCI core
-		 * leaves it in D0.
-		 */
-		return pci_save_state(pci_dev);
-	}
-
 	if (cnss_pci_set_mhi_state(pci_priv, CNSS_MHI_SUSPEND)) {
 		ret = -EAGAIN;
 		goto out;
 	}
 
-	if (pci_priv->drv_connected_last)
-		goto skip_disable_pci;
+	if (pci_priv->drv_connected_last) {
+		/*
+		 * 6.18: with a saved state the PCI core leaves the device in
+		 * D0. It needs the config space until the noirq phase, the
+		 * ADSP gets the link there.
+		 */
+		pci_save_state(pci_dev);
+		goto link_down;
+	}
 
 	pci_clear_master(pci_dev);
 	cnss_set_pci_config_space(pci_priv, SAVE_PCI_CONFIG_SPACE);
@@ -2715,11 +2711,11 @@ int cnss_pci_suspend_bus(struct cnss_pci_data *pci_priv)
 	if (ret)
 		cnss_pr_err("Failed to set D3Hot, err = %d\n", ret);
 
-skip_disable_pci:
 	if (cnss_set_pci_link(pci_priv, PCI_LINK_DOWN)) {
 		ret = -EAGAIN;
 		goto resume_mhi;
 	}
+link_down:
 	pci_priv->pci_link_state = PCI_LINK_DOWN;
 
 	return 0;
@@ -2744,6 +2740,11 @@ int cnss_pci_resume_bus(struct cnss_pci_data *pci_priv)
 	if (pci_priv->pci_link_state == PCI_LINK_UP)
 		goto out;
 
+	if (pci_priv->drv_connected_last) {
+		pci_priv->pci_link_state = PCI_LINK_UP;
+		goto skip_enable_pci;
+	}
+
 	if (cnss_set_pci_link(pci_priv, PCI_LINK_UP)) {
 		cnss_fatal_err("Failed to resume PCI link from suspend\n");
 		cnss_pci_link_down(&pci_dev->dev);
@@ -2752,9 +2753,6 @@ int cnss_pci_resume_bus(struct cnss_pci_data *pci_priv)
 	}
 
 	pci_priv->pci_link_state = PCI_LINK_UP;
-
-	if (pci_priv->drv_connected_last)
-		goto skip_enable_pci;
 
 	ret = pci_enable_device(pci_dev);
 	if (ret) {
@@ -2774,6 +2772,30 @@ out:
 	return ret;
 }
 
+/* 6.18: the ADSP keeps the link while the host sleeps. */
+static int cnss_pci_link_to_drv(struct cnss_pci_data *pci_priv)
+{
+	int ret;
+
+	if (!pci_priv->drv_connected_last ||
+	    !cnss_pci_get_drv_connected(pci_priv))
+		return -EAGAIN;
+
+	ret = cnss_set_pci_link(pci_priv, PCI_LINK_DOWN);
+	pci_priv->link_with_drv = !ret;
+
+	return ret;
+}
+
+static void cnss_pci_link_from_drv(struct cnss_pci_data *pci_priv)
+{
+	if (!pci_priv->link_with_drv)
+		return;
+
+	pci_priv->link_with_drv = 0;
+	cnss_set_pci_link(pci_priv, PCI_LINK_UP);
+}
+
 static int cnss_pci_suspend(struct device *dev)
 {
 	int ret = 0;
@@ -2790,17 +2812,11 @@ static int cnss_pci_suspend(struct device *dev)
 	if (!cnss_is_device_powered_on(plat_priv))
 		goto out;
 
-	if (!test_bit(DISABLE_DRV, &plat_priv->ctrl_params.quirks)) {
-		pci_priv->drv_connected_last =
-			cnss_pci_get_drv_connected(pci_priv);
-		if (!pci_priv->drv_connected_last) {
-			cnss_pr_dbg("Firmware does not support non-DRV suspend, reject\n");
-			ret = -EAGAIN;
-			goto out;
-		}
-	} else {
-		pci_priv->drv_connected_last = 1;
-	}
+	/*
+	 * 6.18: the firmware only supports the DRV mode, it fetches its pages
+	 * from the DDR while it sleeps. Without the ADSP the link stays on.
+	 */
+	pci_priv->drv_connected_last = 1;
 
 	set_bit(CNSS_IN_SUSPEND_RESUME, &plat_priv->driver_state);
 
@@ -2879,6 +2895,11 @@ static int cnss_pci_suspend_noirq(struct device *dev)
 	driver_ops = pci_priv->driver_ops;
 	if (driver_ops && driver_ops->suspend_noirq)
 		ret = driver_ops->suspend_noirq(pci_dev);
+	if (ret)
+		goto out;
+
+	/* After an error the link stays on, that is no reason to stay awake. */
+	cnss_pci_link_to_drv(pci_priv);
 
 out:
 	return ret;
@@ -2893,6 +2914,8 @@ static int cnss_pci_resume_noirq(struct device *dev)
 
 	if (!pci_priv)
 		goto out;
+
+	cnss_pci_link_from_drv(pci_priv);
 
 	driver_ops = pci_priv->driver_ops;
 	if (driver_ops && driver_ops->resume_noirq &&
@@ -4089,6 +4112,13 @@ static int cnss_pci_enable_bus(struct cnss_pci_data *pci_priv)
 		ret = -EIO;
 		goto release_region;
 	}
+
+	/* 6.18: the PCI core leaves L1.1 and L1.2 to the drivers */
+	ret = pci_enable_link_state(pci_dev, PCIE_LINK_STATE_L1 |
+				    PCIE_LINK_STATE_L1_1 | PCIE_LINK_STATE_L1_2);
+	if (ret)
+		cnss_pr_err("Failed to enable L1ss, err = %d\n", ret);
+	ret = 0;
 
 	/* Save default config space without BME enabled */
 	pci_save_state(pci_dev);
