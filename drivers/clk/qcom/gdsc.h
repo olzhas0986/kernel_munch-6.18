@@ -29,6 +29,8 @@ struct reset_controller_dev;
  * @clk_dis_wait_val: transition delay value for halting clock
  * @resets: ids of resets associated with this gdsc
  * @reset_count: number of @resets
+ * @shared: another processor uses the domain, so only give up the votes for it.
+ *	    With SHARED_TRIGGER this is the HW mode of the domain.
  * @rcdev: reset controller
  */
 struct gdsc {
@@ -68,6 +70,8 @@ struct gdsc {
 #define RETAIN_FF_ENABLE	BIT(7)
 #define NO_RET_PERIPH	BIT(8)
 #define HW_CTRL_TRIGGER	BIT(9)
+#define SHARED_TRIGGER	BIT(10)
+	bool				shared;
 	struct reset_controller_dev	*rcdev;
 	unsigned int			*resets;
 	unsigned int			reset_count;

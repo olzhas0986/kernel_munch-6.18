@@ -3230,6 +3230,7 @@ static struct gdsc pcie_0_gdsc = {
 		.flags = GENPD_FLAG_ACTIVE_WAKEUP,
 	},
 	.pwrsts = PWRSTS_OFF_ON,
+	.flags = SHARED_TRIGGER,
 };
 
 static struct gdsc pcie_1_gdsc = {

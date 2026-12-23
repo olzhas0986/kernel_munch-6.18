@@ -264,6 +264,9 @@ static int gdsc_enable(struct generic_pm_domain *domain)
 	if (sc->pwrsts == PWRSTS_ON)
 		return gdsc_deassert_reset(sc);
 
+	if (sc->shared)
+		return 0;
+
 	if (sc->flags & SW_RESET) {
 		gdsc_assert_reset(sc);
 		udelay(1);
@@ -321,6 +324,9 @@ static int gdsc_disable(struct generic_pm_domain *domain)
 
 	if (sc->pwrsts == PWRSTS_ON)
 		return gdsc_assert_reset(sc);
+
+	if (sc->shared)
+		return 0;
 
 	/* Turn off HW trigger mode if supported */
 	if (sc->flags & HW_CTRL) {
@@ -398,6 +404,17 @@ static bool gdsc_get_hwmode(struct generic_pm_domain *domain, struct device *dev
 	regmap_read(sc->regmap, sc->gdscr, &val);
 
 	return !!(val & HW_CONTROL_MASK);
+}
+
+/*
+ * The HW mode of a domain that another processor takes over with its device:
+ * switching it off gives up the votes, but leaves the domain itself on.
+ */
+static int gdsc_set_shared(struct generic_pm_domain *domain, struct device *dev, bool shared)
+{
+	domain_to_gdsc(domain)->shared = shared;
+
+	return 0;
 }
 
 static int gdsc_init(struct gdsc *sc)
@@ -493,6 +510,8 @@ static int gdsc_init(struct gdsc *sc)
 		sc->pd.set_hwmode_dev = gdsc_set_hwmode;
 		sc->pd.get_hwmode_dev = gdsc_get_hwmode;
 	}
+	if (sc->flags & SHARED_TRIGGER)
+		sc->pd.set_hwmode_dev = gdsc_set_shared;
 
 	ret = pm_genpd_init(&sc->pd, NULL, !on);
 	if (ret)
