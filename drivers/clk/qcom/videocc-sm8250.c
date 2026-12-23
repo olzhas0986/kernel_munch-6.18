@@ -308,6 +308,8 @@ static struct gdsc mvs0c_gdsc = {
 	.pd = {
 		.name = "mvs0c_gdsc",
 	},
+	.cxcs = (unsigned int []){ 0xc34 },
+	.cxc_count = 1,
 	.flags = 0,
 	.pwrsts = PWRSTS_OFF_ON,
 };
@@ -317,6 +319,8 @@ static struct gdsc mvs1c_gdsc = {
 	.pd = {
 		.name = "mvs1c_gdsc",
 	},
+	.cxcs = (unsigned int []){ 0xcd4 },
+	.cxc_count = 1,
 	.flags = 0,
 	.pwrsts = PWRSTS_OFF_ON,
 };
@@ -326,6 +330,8 @@ static struct gdsc mvs0_gdsc = {
 	.pd = {
 		.name = "mvs0_gdsc",
 	},
+	.cxcs = (unsigned int []){ 0xd34 },
+	.cxc_count = 1,
 	.flags = HW_CTRL_TRIGGER,
 	.pwrsts = PWRSTS_OFF_ON,
 };
@@ -335,6 +341,8 @@ static struct gdsc mvs1_gdsc = {
 	.pd = {
 		.name = "mvs1_gdsc",
 	},
+	.cxcs = (unsigned int []){ 0xdb4 },
+	.cxc_count = 1,
 	.flags = HW_CTRL_TRIGGER,
 	.pwrsts = PWRSTS_OFF_ON,
 };
