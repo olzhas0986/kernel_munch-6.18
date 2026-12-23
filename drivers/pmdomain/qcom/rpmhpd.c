@@ -152,6 +152,22 @@ static struct rpmhpd mmcx_ao_w_cx_parent = {
 	.res_name = "mmcx.lvl",
 };
 
+static struct rpmhpd mmcx_ao_w_mx_parent;
+static struct rpmhpd mmcx_w_mx_parent = {
+	.pd = { .name = "mmcx", },
+	.peer = &mmcx_ao_w_mx_parent,
+	.parent = &mx.pd,
+	.res_name = "mmcx.lvl",
+};
+
+static struct rpmhpd mmcx_ao_w_mx_parent = {
+	.pd = { .name = "mmcx_ao", },
+	.active_only = true,
+	.peer = &mmcx_w_mx_parent,
+	.parent = &mx_ao.pd,
+	.res_name = "mmcx.lvl",
+};
+
 static struct rpmhpd mss = {
 	.pd = { .name = "mss", },
 	.res_name = "mss.lvl",
@@ -470,8 +486,8 @@ static struct rpmhpd *sm8250_rpmhpds[] = {
 	[RPMHPD_GFX] = &gfx,
 	[RPMHPD_LCX] = &lcx,
 	[RPMHPD_LMX] = &lmx,
-	[RPMHPD_MMCX] = &mmcx,
-	[RPMHPD_MMCX_AO] = &mmcx_ao,
+	[RPMHPD_MMCX] = &mmcx_w_mx_parent,
+	[RPMHPD_MMCX_AO] = &mmcx_ao_w_mx_parent,
 	[RPMHPD_MX] = &mx,
 	[RPMHPD_MX_AO] = &mx_ao,
 };
