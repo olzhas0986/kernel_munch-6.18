@@ -596,12 +596,22 @@ static inline bool fscrypt_valid_key_size(size_t size, u32 add_key_flags)
 static int fscrypt_provisioning_key_preparse(struct key_preparsed_payload *prep)
 {
 	const struct fscrypt_provisioning_key_payload *payload = prep->data;
+	struct fscrypt_provisioning_key_payload *copy;
+	u32 flags;
 
 	if (prep->datalen < sizeof(*payload))
 		return -EINVAL;
 
-	if (!fscrypt_valid_key_size(prep->datalen - sizeof(*payload),
-				    payload->flags))
+	/*
+	 * The user space of the downstream kernels adds hardware-wrapped keys
+	 * with flags 0. No raw key is that long, so it is clear what is meant.
+	 */
+	flags = payload->flags;
+	if (!flags &&
+	    prep->datalen - sizeof(*payload) > FSCRYPT_MAX_RAW_KEY_SIZE)
+		flags = FSCRYPT_ADD_KEY_FLAG_HW_WRAPPED;
+
+	if (!fscrypt_valid_key_size(prep->datalen - sizeof(*payload), flags))
 		return -EINVAL;
 
 	if (payload->type != FSCRYPT_KEY_SPEC_TYPE_DESCRIPTOR &&
@@ -611,9 +621,11 @@ static int fscrypt_provisioning_key_preparse(struct key_preparsed_payload *prep)
 	if (payload->flags & ~FSCRYPT_ADD_KEY_FLAG_HW_WRAPPED)
 		return -EINVAL;
 
-	prep->payload.data[0] = kmemdup(payload, prep->datalen, GFP_KERNEL);
-	if (!prep->payload.data[0])
+	copy = kmemdup(payload, prep->datalen, GFP_KERNEL);
+	if (!copy)
 		return -ENOMEM;
+	copy->flags = flags;
+	prep->payload.data[0] = copy;
 
 	prep->quotalen = prep->datalen;
 	return 0;
