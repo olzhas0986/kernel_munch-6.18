@@ -3,14 +3,17 @@
  * Copyright (c) 2018-2020, 2022, The Linux Foundation. All rights reserved.
  */
 
+#include <linux/clk.h>
 #include <linux/clk-provider.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
+#include <linux/pm_domain.h>
 #include <linux/pm_runtime.h>
 #include <linux/regmap.h>
 
 #include <dt-bindings/clock/qcom,dispcc-sm8250.h>
+#include <dt-bindings/power/qcom,rpmhpd.h>
 
 #include "clk-alpha-pll.h"
 #include "clk-branch.h"
@@ -1258,6 +1261,70 @@ static const struct of_device_id disp_cc_sm8250_match_table[] = {
 };
 MODULE_DEVICE_TABLE(of, disp_cc_sm8250_match_table);
 
+/*
+ * The display driver of munch only calls clk_set_rate() for the MDP clock, so
+ * the clock controller votes for the voltage. These are the levels of msm-4.19.
+ */
+static unsigned int disp_cc_sm8250_mdp_level(unsigned long rate)
+{
+	if (rate > 345000000)
+		return RPMH_REGULATOR_LEVEL_NOM;
+	if (rate > 300000000)
+		return RPMH_REGULATOR_LEVEL_SVS_L1;
+	if (rate > 200000000)
+		return RPMH_REGULATOR_LEVEL_SVS;
+
+	return RPMH_REGULATOR_LEVEL_LOW_SVS;
+}
+
+struct disp_cc_mdp_vote {
+	struct notifier_block nb;
+	struct device *dev;
+};
+
+static int disp_cc_sm8250_mdp_notify(struct notifier_block *nb,
+				     unsigned long event, void *data)
+{
+	struct disp_cc_mdp_vote *vote = container_of(nb, struct disp_cc_mdp_vote, nb);
+	struct clk_notifier_data *ndata = data;
+	unsigned int old = disp_cc_sm8250_mdp_level(ndata->old_rate);
+	unsigned int new = disp_cc_sm8250_mdp_level(ndata->new_rate);
+	int ret = 0;
+
+	/* Up before the change, down after it. */
+	if ((event == PRE_RATE_CHANGE && new > old) ||
+	    (event == POST_RATE_CHANGE && new < old))
+		ret = dev_pm_genpd_set_performance_state(vote->dev, new);
+	else if (event == ABORT_RATE_CHANGE && new > old)
+		ret = dev_pm_genpd_set_performance_state(vote->dev, old);
+
+	return notifier_from_errno(ret);
+}
+
+static int disp_cc_sm8250_mdp_vote(struct device *dev)
+{
+	struct disp_cc_mdp_vote *vote;
+	struct clk *clk;
+	int ret;
+
+	vote = devm_kzalloc(dev, sizeof(*vote), GFP_KERNEL);
+	if (!vote)
+		return -ENOMEM;
+
+	clk = devm_clk_hw_get_clk(dev, &disp_cc_mdss_mdp_clk_src.clkr.hw, "mdp");
+	if (IS_ERR(clk))
+		return PTR_ERR(clk);
+
+	vote->dev = dev;
+	vote->nb.notifier_call = disp_cc_sm8250_mdp_notify;
+	ret = devm_clk_notifier_register(dev, clk, &vote->nb);
+	if (ret)
+		return ret;
+
+	return dev_pm_genpd_set_performance_state(dev,
+						  disp_cc_sm8250_mdp_level(clk_get_rate(clk)));
+}
+
 static int disp_cc_sm8250_probe(struct platform_device *pdev)
 {
 	struct regmap *regmap;
@@ -1381,6 +1448,8 @@ static int disp_cc_sm8250_probe(struct platform_device *pdev)
 	qcom_branch_set_clk_en(regmap, 0x605c); /* DISP_CC_XO_CLK */
 
 	ret = qcom_cc_really_probe(&pdev->dev, &disp_cc_sm8250_desc, regmap);
+	if (!ret && of_device_is_compatible(pdev->dev.of_node, "qcom,sm8250-dispcc"))
+		ret = disp_cc_sm8250_mdp_vote(&pdev->dev);
 
 	pm_runtime_put(&pdev->dev);
 
