@@ -2504,12 +2504,14 @@ int qcom_pcie_drv_suspend(struct pci_dev *endpoint, int (*request)(bool enable))
 	if (ret)
 		return ret;
 
-	/* As msm-4.19, the other processor only gets a link at Gen1. */
-	pcie_update_link_speed(port->subordinate);
-	pcie->drv_speed = port->subordinate->cur_bus_speed;
-	ret = qcom_pcie_set_link_speed(endpoint, PCIE_SPEED_2_5GT);
-	if (ret)
-		return ret;
+	/* As msm-4.19, the other processor only gets the modem link at Gen1. */
+	if (pcie->sdx55) {
+		pcie_update_link_speed(port->subordinate);
+		pcie->drv_speed = port->subordinate->cur_bus_speed;
+		ret = qcom_pcie_set_link_speed(endpoint, PCIE_SPEED_2_5GT);
+		if (ret)
+			return ret;
+	}
 
 	ret = pci_save_state(port);
 	if (ret)
@@ -2534,11 +2536,16 @@ int qcom_pcie_drv_suspend(struct pci_dev *endpoint, int (*request)(bool enable))
 		goto restore_speed;
 	}
 
+	/* The port stays in D0 too, also when the driver of the endpoint sleeps. */
+	pm_runtime_get_noresume(&port->dev);
 	qcom_pcie_drv_release(pcie, slot);
+	/* In system sleep only the votes of the power domain may go. */
+	dev_pm_genpd_set_hwmode(pci->dev, true);
 	return 0;
 
 restore_speed:
-	qcom_pcie_set_link_speed(endpoint, pcie->drv_speed);
+	if (pcie->sdx55)
+		qcom_pcie_set_link_speed(endpoint, pcie->drv_speed);
 	return ret;
 }
 EXPORT_SYMBOL_GPL(qcom_pcie_drv_suspend);
@@ -2558,6 +2565,7 @@ int qcom_pcie_drv_resume(struct pci_dev *endpoint, int (*request)(bool enable))
 	int ret;
 	u32 val;
 
+	dev_pm_genpd_set_hwmode(pcie->pci->dev, false);
 	ret = qcom_pcie_drv_reclaim(pcie, list_first_entry(&pcie->ports,
 							   struct qcom_pcie_port, list));
 	if (ret)
@@ -2573,7 +2581,11 @@ int qcom_pcie_drv_resume(struct pci_dev *endpoint, int (*request)(bool enable))
 	pci_load_and_free_saved_state(port, &pcie->port_state);
 	pci_restore_state(port);
 	enable_irq(port->irq);
+	pm_runtime_put_noidle(&port->dev);
 
-	return qcom_pcie_set_link_speed(endpoint, pcie->drv_speed) ?: ret;
+	if (pcie->sdx55)
+		ret = qcom_pcie_set_link_speed(endpoint, pcie->drv_speed) ?: ret;
+
+	return ret;
 }
 EXPORT_SYMBOL_GPL(qcom_pcie_drv_resume);

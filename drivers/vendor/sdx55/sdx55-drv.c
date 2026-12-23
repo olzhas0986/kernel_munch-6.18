@@ -10,6 +10,8 @@
 #include <linux/jiffies.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
+#include <linux/notifier.h>
+#include <linux/pcie-qcom.h>
 #include <linux/rpmsg.h>
 
 #include "sdx55-pcie.h"
@@ -46,6 +48,7 @@ struct sdx55_drv_ack {
 static struct rpmsg_device *drv_rpdev;
 static DEFINE_MUTEX(drv_lock);
 static DECLARE_COMPLETION(drv_done);
+static BLOCKING_NOTIFIER_HEAD(drv_notifier);
 static u16 drv_seq, drv_reply_seq;
 static int drv_status;
 
@@ -71,20 +74,25 @@ bool sdx55_drv_connected(void)
 	return READ_ONCE(drv_rpdev);
 }
 
-/* Give the link to the ADSP or take it back. */
-int sdx55_drv_request(bool enable)
+/**
+ * qcom_pcie_drv_request - give a link to the ADSP or take it back
+ * @rc: number of the controller
+ * @l1ss_timeout_ms: how long the link is in L1SS before the ADSP drops its votes
+ * @enable: true to give the link away
+ */
+int qcom_pcie_drv_request(u32 rc, u32 l1ss_timeout_ms, bool enable)
 {
 	struct sdx55_drv_msg msg = {
 		.hdr = {
 			.major = cpu_to_le16(1),
 			.msg_id = cpu_to_le16(DRV_MSG_CMD),
 			.payload_size = cpu_to_le16(sizeof(msg.dword)),
-			.dev_id = cpu_to_le32(SDX55_PCI_DOMAIN),
+			.dev_id = cpu_to_le32(rc),
 		},
 		.dword = {
 			cpu_to_le32(enable ? DRV_CMD_ENABLE : DRV_CMD_DISABLE),
-			cpu_to_le32(SDX55_PCI_DOMAIN),
-			cpu_to_le32(enable ? DRV_L1SS_TIMEOUT_MS : 0),
+			cpu_to_le32(rc),
+			cpu_to_le32(enable ? l1ss_timeout_ms : 0),
 		},
 	};
 	int ret;
@@ -107,12 +115,41 @@ int sdx55_drv_request(bool enable)
 
 	return drv_status ? -EIO : 0;
 }
+EXPORT_SYMBOL_GPL(qcom_pcie_drv_request);
+
+int sdx55_drv_request(bool enable)
+{
+	return qcom_pcie_drv_request(SDX55_PCI_DOMAIN, DRV_L1SS_TIMEOUT_MS, enable);
+}
+
+/**
+ * qcom_pcie_drv_register_notifier - learn when the ADSP can take a link
+ * @nb: called with true when the service comes up and with false when it goes
+ */
+int qcom_pcie_drv_register_notifier(struct notifier_block *nb)
+{
+	int ret = blocking_notifier_chain_register(&drv_notifier, nb);
+
+	if (!ret && sdx55_drv_connected())
+		nb->notifier_call(nb, true, NULL);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(qcom_pcie_drv_register_notifier);
+
+int qcom_pcie_drv_unregister_notifier(struct notifier_block *nb)
+{
+	return blocking_notifier_chain_unregister(&drv_notifier, nb);
+}
+EXPORT_SYMBOL_GPL(qcom_pcie_drv_unregister_notifier);
 
 static int sdx55_drv_probe(struct rpmsg_device *rpdev)
 {
-	guard(mutex)(&drv_lock);
-	WRITE_ONCE(drv_rpdev, rpdev);
-	dev_info(&rpdev->dev, "the ADSP can take the modem link\n");
+	scoped_guard(mutex, &drv_lock)
+		WRITE_ONCE(drv_rpdev, rpdev);
+
+	dev_info(&rpdev->dev, "the ADSP can take the PCIe links\n");
+	blocking_notifier_call_chain(&drv_notifier, true, NULL);
 	return 0;
 }
 
@@ -121,6 +158,7 @@ static void sdx55_drv_remove(struct rpmsg_device *rpdev)
 	scoped_guard(mutex, &drv_lock)
 		WRITE_ONCE(drv_rpdev, NULL);
 
+	blocking_notifier_call_chain(&drv_notifier, false, NULL);
 	sdx55_pcie_wake_link();
 }
 
