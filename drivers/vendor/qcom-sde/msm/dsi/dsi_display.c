@@ -1226,6 +1226,23 @@ static void _dsi_display_setup_misr(struct dsi_display *display)
 	}
 }
 
+/*
+ * The panel has no LP1 and LP2 commands. Its low power mode, at 60 or at 10 nits,
+ * comes with the brightness of the always-on screen, and only MIUI sets that. So
+ * pick one here, and not brighter than the screen was.
+ */
+static void dsi_display_pick_doze_brightness(struct dsi_panel *panel)
+{
+	struct dsi_panel_mi_cfg *mi_cfg = &panel->mi_cfg;
+
+	if (mi_cfg->unset_doze_brightness || mi_cfg->doze_brightness_state)
+		return;
+
+	mi_cfg->unset_doze_brightness =
+		mi_cfg->last_nonzero_bl_level * 8 >= panel->bl_config.bl_max_level ?
+		DOZE_BRIGHTNESS_HBM : DOZE_BRIGHTNESS_LBM;
+}
+
 int dsi_display_set_power(struct drm_connector *connector,
 		int power_mode, void *disp)
 {
@@ -1259,6 +1276,7 @@ int dsi_display_set_power(struct drm_connector *connector,
 		mi_cfg->in_aod = true;
 		mi_drm_notifier_call_chain(MI_DRM_EARLY_EVENT_BLANK, &notify_data);
 		rc = dsi_panel_set_lp1(display->panel);
+		dsi_display_pick_doze_brightness(display->panel);
 		if (mi_cfg->unset_doze_brightness)
 			dsi_panel_set_doze_brightness(display->panel,
 				mi_cfg->unset_doze_brightness, true);
@@ -1268,6 +1286,7 @@ int dsi_display_set_power(struct drm_connector *connector,
 		mi_cfg->in_aod = true;
 		mi_drm_notifier_call_chain(MI_DRM_EARLY_EVENT_BLANK, &notify_data);
 		rc = dsi_panel_set_lp2(display->panel);
+		dsi_display_pick_doze_brightness(display->panel);
 		if (mi_cfg->unset_doze_brightness)
 			dsi_panel_set_doze_brightness(display->panel,
 				mi_cfg->unset_doze_brightness, true);
