@@ -10,6 +10,7 @@
 #include <linux/mutex.h>
 #include <linux/platform_device.h>
 #include <linux/pm_qos.h>
+#include <linux/irq_latency_qos.h>
 #include <linux/spinlock.h>
 #include <linux/clk-provider.h>
 #include "vidc_hfi_api.h"
@@ -280,7 +281,7 @@ struct venus_hfi_device {
 	enum hfi_packetization_type packetization_type;
 	struct msm_vidc_cb_info *response_pkt;
 	u8 *raw_packet;
-	struct pm_qos_request qos;
+	struct irq_latency_qos qos;
 	unsigned int skip_pc_count;
 	struct venus_hfi_vpu_ops *vpu_ops;
 };

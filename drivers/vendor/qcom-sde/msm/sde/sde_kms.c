@@ -3219,19 +3219,11 @@ void sde_kms_update_pm_qos_irq_request(struct sde_kms *sde_kms,
 	if (!skip_lock)
 		mutex_lock(&priv->phandle.phandle_lock);
 
-	if (enable) {
-		u32 cpu_irq_latency = sde_kms->catalog->perf.cpu_irq_latency;
-		struct pm_qos_request *req = &sde_kms->pm_qos_irq_req;
-
-		if (cpu_latency_qos_request_active(req)) {
-			cpu_latency_qos_update_request(req, cpu_irq_latency);
-		} else {
-			cpu_latency_qos_add_request(req, cpu_irq_latency);
-		}
-	} else if (!enable && cpu_latency_qos_request_active(&sde_kms->pm_qos_irq_req)) {
-		cpu_latency_qos_update_request(&sde_kms->pm_qos_irq_req,
-				PM_QOS_DEFAULT_VALUE);
-	}
+	if (enable)
+		irq_latency_qos_set(&sde_kms->pm_qos_irq_req, sde_kms->irq_num,
+				    sde_kms->catalog->perf.cpu_irq_latency);
+	else
+		irq_latency_qos_clear(&sde_kms->pm_qos_irq_req);
 
 	if (!skip_lock)
 		mutex_unlock(&priv->phandle.phandle_lock);

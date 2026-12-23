@@ -10,6 +10,7 @@
 #include <linux/mutex.h>
 #include <linux/platform_device.h>
 #include <linux/pm_qos.h>
+#include <linux/irq_latency_qos.h>
 #include <linux/spinlock.h>
 #include "cvp_hfi_api.h"
 #include "cvp_hfi_helper.h"
@@ -263,7 +264,7 @@ struct iris_hfi_device {
 	enum hfi_packetization_type packetization_type;
 	struct msm_cvp_cb_info *response_pkt;
 	u8 *raw_packet;
-	struct pm_qos_request qos;
+	struct irq_latency_qos qos;
 	unsigned int skip_pc_count;
 	struct msm_cvp_capability *sys_init_capabilities;
 	struct iris_hfi_vpu_ops *vpu_ops;

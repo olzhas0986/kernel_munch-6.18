@@ -2072,7 +2072,7 @@ static int venus_hfi_core_init(void *device)
 	__set_ubwc_config(device);
 
 	if (dev->res->pm_qos_latency_us) {
-		cpu_latency_qos_add_request(&dev->qos,
+		irq_latency_qos_set(&dev->qos, dev->hal_data->irq,
 				dev->res->pm_qos_latency_us);
 	}
 	d_vpr_h("Core inited successfully\n");
@@ -2100,9 +2100,7 @@ static int venus_hfi_core_release(void *dev)
 
 	mutex_lock(&device->lock);
 	d_vpr_h("Core releasing\n");
-	if (device->res->pm_qos_latency_us &&
-		cpu_latency_qos_request_active(&device->qos))
-		cpu_latency_qos_remove_request(&device->qos);
+	irq_latency_qos_clear(&device->qos);
 
 	__resume(device, DEFAULT_SID);
 	__set_state(device, VENUS_STATE_DEINIT);
@@ -4335,9 +4333,7 @@ static inline int __suspend(struct venus_hfi_device *device)
 
 	d_vpr_h("Entering suspend\n");
 
-	if (device->res->pm_qos_latency_us &&
-		cpu_latency_qos_request_active(&device->qos))
-		cpu_latency_qos_remove_request(&device->qos);
+	irq_latency_qos_clear(&device->qos);
 
 	rc = __tzbsp_set_video_state(TZBSP_VIDEO_STATE_SUSPEND, DEFAULT_SID);
 	if (rc) {
@@ -4403,7 +4399,7 @@ static inline int __resume(struct venus_hfi_device *device, u32 sid)
 	}
 
 	if (device->res->pm_qos_latency_us) {
-		cpu_latency_qos_add_request(&device->qos,
+		irq_latency_qos_set(&device->qos, device->hal_data->irq,
 				device->res->pm_qos_latency_us);
 	}
 

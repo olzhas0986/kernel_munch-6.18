@@ -41,8 +41,6 @@
 #ifndef DEVFREQ_NAME_LEN
 #define DEVFREQ_NAME_LEN		16
 #endif
-#define pm_qos_update_request(r, v)	cpu_latency_qos_update_request(r, v)
-#define pm_qos_remove_request(r)	cpu_latency_qos_remove_request(r)
 #define nth_page(p, n)			((p) + (n))
 #define of_fdt_get_ddrtype()		8	/* munch has LPDDR5 */
 unsigned int dsi_panel_get_refresh_rate(void);	/* qcom-sde */

@@ -7,6 +7,7 @@
 
 #include <linux/clk.h>
 #include <linux/pm_qos.h>
+#include <linux/irq_latency_qos.h>
 #include <soc/qcom/cx_ipeak.h>
 
 /*****************************************************************************
@@ -194,7 +195,7 @@ struct kgsl_pwrctrl {
 	uint32_t gpu_cfg;
 	const char *irq_name;
 	struct kgsl_clk_stats clk_stats;
-	struct pm_qos_request pm_qos_req_dma;
+	struct irq_latency_qos pm_qos_req_dma;
 	unsigned int pm_qos_active_latency;
 	unsigned int pm_qos_cpu_mask_latency;
 	unsigned int pm_qos_wakeup_latency;

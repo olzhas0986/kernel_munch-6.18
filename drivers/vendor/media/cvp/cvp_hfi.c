@@ -2266,7 +2266,7 @@ static int iris_hfi_core_init(void *device)
 	__sys_set_idle_indicator(device, true);
 
 	if (dev->res->pm_qos_latency_us) {
-		cpu_latency_qos_add_request(&dev->qos,
+		irq_latency_qos_set(&dev->qos, dev->cvp_hal_data->irq,
 				dev->res->pm_qos_latency_us);
 	}
 
@@ -2301,9 +2301,7 @@ static int iris_hfi_core_release(void *dev)
 
 	mutex_lock(&device->lock);
 	dprintk(CVP_WARN, "Core releasing\n");
-	if (device->res->pm_qos_latency_us &&
-		cpu_latency_qos_request_active(&device->qos))
-		cpu_latency_qos_remove_request(&device->qos);
+	irq_latency_qos_clear(&device->qos);
 
 	__resume(device);
 	__set_state(device, IRIS_STATE_DEINIT);
@@ -4320,9 +4318,7 @@ static inline int __suspend(struct iris_hfi_device *device)
 
 	dprintk(CVP_PROF, "Entering suspend\n");
 
-	if (device->res->pm_qos_latency_us &&
-		cpu_latency_qos_request_active(&device->qos))
-		cpu_latency_qos_remove_request(&device->qos);
+	irq_latency_qos_clear(&device->qos);
 
 	rc = __tzbsp_set_cvp_state(TZ_SUBSYS_STATE_SUSPEND);
 	if (rc) {
@@ -4485,7 +4481,7 @@ static inline int __resume(struct iris_hfi_device *device)
 	__set_threshold_registers(device);
 
 	if (device->res->pm_qos_latency_us) {
-		cpu_latency_qos_add_request(&device->qos,
+		irq_latency_qos_set(&device->qos, device->cvp_hal_data->irq,
 				device->res->pm_qos_latency_us);
 	}
 

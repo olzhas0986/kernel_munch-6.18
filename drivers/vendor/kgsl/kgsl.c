@@ -5266,18 +5266,6 @@ int kgsl_device_platform_probe(struct kgsl_device *device)
 	if (status)
 		goto error_close_mmu;
 
-	/*
-	 * The default request type PM_QOS_REQ_ALL_CORES is
-	 * applicable to all CPU cores that are online and
-	 * would have a power impact when there are more
-	 * number of CPUs. PM_QOS_REQ_AFFINE_IRQ request
-	 * type shall update/apply the vote only to that CPU to
-	 * which IRQ's affinity is set to.
-	 */
-	/* no IRQ-affine requests any more: the latency limit is global */
-	cpu_latency_qos_add_request(&device->pwrctrl.pm_qos_req_dma,
-				PM_QOS_DEFAULT_VALUE);
-
 	device->events_worker = kthread_create_worker(0, "kgsl-events");
 	sched_setscheduler(device->events_worker->task, SCHED_FIFO, &param);
 	/* Initialize common sysfs entries */
@@ -5307,7 +5295,7 @@ void kgsl_device_platform_remove(struct kgsl_device *device)
 
 	kgsl_pwrctrl_uninit_sysfs(device);
 
-	pm_qos_remove_request(&device->pwrctrl.pm_qos_req_dma);
+	irq_latency_qos_clear(&device->pwrctrl.pm_qos_req_dma);
 
 	idr_destroy(&device->context_idr);
 
