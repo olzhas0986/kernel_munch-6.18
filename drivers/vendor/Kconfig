@@ -116,6 +116,13 @@ config MSM_RUN_QUEUE_STATS
 	  The deferrable timer that the vendor msm_irqbalance daemon sleeps on.
 	  Without it the daemon exits and init restarts it forever.
 
+config MSM_SMP2P_SLEEPSTATE
+	bool "Tell the sensor DSP when the system sleeps"
+	depends on QCOM_SMP2P
+	help
+	  The driver of msm-4.19: one bit of a shared memory state follows the
+	  system sleep, and an interrupt of the DSP wakes the system up.
+
 config MSM_BT_POWER
 	bool "MSM Bluetooth Power Control (4.19 /dev/btpower for vendor BT HAL)"
 	depends on ARCH_QCOM && RFKILL
