@@ -236,6 +236,18 @@
 			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
 						   RPMH_REGULATOR_MODE_HPM>;
 		};
+
+		/*
+		 * The supply of the USB 3 PHY, which the phone does not use. The
+		 * bootloader leaves it on, and that costs 5 mA also in sleep.
+		 * With boot-on the kernel turns it off after the boot.
+		 */
+		ldo18 {
+			regulator-name = "vreg_l18a_0p9";
+			regulator-min-microvolt = <912000>;
+			regulator-max-microvolt = <912000>;
+			regulator-boot-on;
+		};
 	};
 
 	regulators-1 {
