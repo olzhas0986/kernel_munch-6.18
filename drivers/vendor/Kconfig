@@ -116,6 +116,14 @@ config MSM_RUN_QUEUE_STATS
 	  The deferrable timer that the vendor msm_irqbalance daemon sleeps on.
 	  Without it the daemon exits and init restarts it forever.
 
+config MSM_BUS_NODES
+	bool "Bandwidth nodes for the power HAL (msm-4.19 ABI)"
+	depends on PM_DEVFREQ
+	select DEVFREQ_GOV_POWERSAVE
+	help
+	  devfreq devices that keep what the power HAL writes to them. Without
+	  them the HAL retries and logs four times per second forever.
+
 config MSM_SMP2P_SLEEPSTATE
 	bool "Tell the sensor DSP when the system sleeps"
 	depends on QCOM_SMP2P
