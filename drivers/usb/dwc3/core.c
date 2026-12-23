@@ -2779,7 +2779,14 @@ static int dwc3_plat_suspend(struct device *dev)
 
 static int dwc3_plat_resume(struct device *dev)
 {
-	return dwc3_pm_resume(dev_get_drvdata(dev));
+	struct dwc3 *dwc = dev_get_drvdata(dev);
+
+	/* The suspend had nothing to do either, and the glue still sleeps */
+	if (dwc->current_dr_role == DWC3_GCTL_PRTCAP_DEVICE &&
+	    pm_runtime_suspended(dev))
+		return 0;
+
+	return dwc3_pm_resume(dwc);
 }
 
 static void dwc3_plat_complete(struct device *dev)

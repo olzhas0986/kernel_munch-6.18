@@ -88,6 +88,11 @@ struct dwc3_qcom {
 	enum usb_dr_mode	mode;
 	bool			is_suspended;
 	bool			pm_suspended;
+	/* protects is_suspended, the registers have no clock then */
+	struct mutex		lock;
+	struct notifier_block	core_nb;
+	bool			role_switch;
+	bool			vbus_valid;
 	struct icc_path		*icc_path_ddr;
 	struct icc_path		*icc_path_apps;
 };
@@ -428,6 +433,8 @@ static int dwc3_qcom_suspend(struct dwc3_qcom *qcom, bool wakeup)
 	u32 val;
 	int i, ret;
 
+	guard(mutex)(&qcom->lock);
+
 	if (qcom->is_suspended)
 		return 0;
 
@@ -464,6 +471,8 @@ static int dwc3_qcom_resume(struct dwc3_qcom *qcom, bool wakeup)
 	int ret;
 	int i;
 
+	guard(mutex)(&qcom->lock);
+
 	if (!qcom->is_suspended)
 		return 0;
 
@@ -490,9 +499,71 @@ static int dwc3_qcom_resume(struct dwc3_qcom *qcom, bool wakeup)
 				  PWR_EVNT_LPM_IN_L2_MASK | PWR_EVNT_LPM_OUT_L2_MASK);
 	}
 
+	/* The cable may have come or gone meanwhile */
+	if (qcom->role_switch)
+		dwc3_qcom_vbus_override_enable(qcom, qcom->vbus_valid);
+
 	qcom->is_suspended = false;
 
 	return 0;
+}
+
+/*
+ * The role tells about the cable. Without one the controller must see that
+ * VBUS is gone, and then it may sleep until the next cable.
+ */
+static void dwc3_qcom_pre_set_role(struct dwc3 *dwc, enum usb_role role)
+{
+	struct dwc3_qcom *qcom = dev_get_drvdata(dwc->dev->parent);
+
+	scoped_guard(mutex, &qcom->lock) {
+		qcom->vbus_valid = role == USB_ROLE_DEVICE;
+		if (!qcom->is_suspended)
+			dwc3_qcom_vbus_override_enable(qcom, qcom->vbus_valid);
+	}
+
+	if (role == USB_ROLE_NONE)
+		pm_runtime_allow(dwc->dev);
+	else
+		pm_runtime_forbid(dwc->dev);
+}
+
+static const struct dwc3_glue_ops dwc3_qcom_glue_ops = {
+	.pre_set_role = dwc3_qcom_pre_set_role,
+};
+
+/*
+ * The core driver usually probes after this one. With a role switch it may
+ * sleep from then on, until the switch reports a cable.
+ */
+static int dwc3_qcom_core_notifier(struct notifier_block *nb,
+				   unsigned long event, void *data)
+{
+	struct dwc3_qcom *qcom = container_of(nb, struct dwc3_qcom, core_nb);
+	struct device *core = data;
+	struct dwc3 *dwc;
+
+	if (event != BUS_NOTIFY_BOUND_DRIVER || core->parent != qcom->dev)
+		return NOTIFY_DONE;
+
+	dwc = dev_get_drvdata(core);
+	if (!dwc->role_sw)
+		return NOTIFY_DONE;
+
+	qcom->vbus_valid = true;
+	qcom->role_switch = true;
+	dwc->glue_ops = &dwc3_qcom_glue_ops;
+	pm_runtime_allow(qcom->dev);
+	pm_runtime_allow(core);
+
+	return NOTIFY_OK;
+}
+
+static void dwc3_qcom_unregister_core_notifier(void *data)
+{
+	struct dwc3_qcom *qcom = data;
+
+	bus_unregister_notifier(&platform_bus_type, &qcom->core_nb);
 }
 
 static irqreturn_t qcom_dwc3_resume_irq(int irq, void *data)
@@ -745,6 +816,16 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, qcom);
 	qcom->dev = &pdev->dev;
+	mutex_init(&qcom->lock);
+
+	qcom->core_nb.notifier_call = dwc3_qcom_core_notifier;
+	ret = bus_register_notifier(&platform_bus_type, &qcom->core_nb);
+	if (ret)
+		return ret;
+	ret = devm_add_action_or_reset(dev, dwc3_qcom_unregister_core_notifier,
+				       qcom);
+	if (ret)
+		return ret;
 
 	qcom->resets = devm_reset_control_array_get_optional_exclusive(dev);
 	if (IS_ERR(qcom->resets)) {
@@ -821,7 +902,9 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 	qcom->is_suspended = false;
 	pm_runtime_set_active(dev);
 	pm_runtime_enable(dev);
-	pm_runtime_forbid(dev);
+
+	if (!qcom->role_switch)
+		pm_runtime_forbid(dev);
 
 	return 0;
 
@@ -869,6 +952,10 @@ static int __maybe_unused dwc3_qcom_pm_suspend(struct device *dev)
 	bool wakeup = device_may_wakeup(dev);
 	int ret;
 
+	/* It sleeps without a cable and goes on after the resume */
+	if (pm_runtime_suspended(dev))
+		return 0;
+
 	ret = dwc3_qcom_suspend(qcom, wakeup);
 	if (ret)
 		return ret;
@@ -883,6 +970,9 @@ static int __maybe_unused dwc3_qcom_pm_resume(struct device *dev)
 	struct dwc3_qcom *qcom = dev_get_drvdata(dev);
 	bool wakeup = device_may_wakeup(dev);
 	int ret;
+
+	if (pm_runtime_suspended(dev))
+		return 0;
 
 	ret = dwc3_qcom_resume(qcom, wakeup);
 	if (ret)
