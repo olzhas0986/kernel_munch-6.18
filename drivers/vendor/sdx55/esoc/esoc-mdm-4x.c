@@ -156,7 +156,9 @@ static irqreturn_t sdx55_errfatal_irq(int irq, void *data)
 	struct sdx55_esoc *esoc = data;
 
 	mutex_lock(&esoc->lock);
-	if (!esoc->dead && esoc->powered)
+	/* The line also rises when we reset the modem, its status is low then. */
+	if (!esoc->dead && esoc->powered &&
+	    gpiod_get_value_cansleep(esoc->mdm_status) > 0)
 		sdx55_ssr_event(esoc, ESOC_ERR_FATAL);
 	mutex_unlock(&esoc->lock);
 	return IRQ_HANDLED;
