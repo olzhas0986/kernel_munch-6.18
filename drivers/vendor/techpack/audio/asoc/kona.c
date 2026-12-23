@@ -12,6 +12,7 @@
 #include <linux/io.h>
 #include <linux/module.h>
 #include <linux/input.h>
+#include <linux/irq_latency_qos.h>
 #include <linux/of_device.h>
 #include <linux/soc/qcom/fsa4480-i2c.h>
 #include <sound/core.h>
@@ -5175,15 +5176,43 @@ err:
 	return ret;
 }
 
+/* The front ends with a low latency share one limit for the CPUs 1 and 2. */
+static void msm_fe_qos_update(struct snd_pcm_substream *substream, bool on)
+{
+	static DECLARE_BITMAP(users, MSM_FRONTEND_DAI_MAX * 2);
+	static struct cpus_latency_qos qos;
+	static DEFINE_MUTEX(lock);
+	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
+	cpumask_t cpus = CPU_MASK_NONE;
+	bool was_on;
+
+	guard(mutex)(&lock);
+
+	was_on = !bitmap_empty(users, MSM_FRONTEND_DAI_MAX * 2);
+	__assign_bit(rtd->dai_link->id * 2 + substream->stream, users, on);
+	on = !bitmap_empty(users, MSM_FRONTEND_DAI_MAX * 2);
+
+	if (on && !was_on) {
+		cpumask_set_cpu(1, &cpus);
+		cpumask_set_cpu(2, &cpus);
+		cpus_latency_qos_set(&qos, &cpus, MSM_LL_QOS_VALUE);
+	} else if (!on) {
+		cpus_latency_qos_clear(&qos);
+	}
+}
+
 static int msm_fe_qos_prepare(struct snd_pcm_substream *substream)
 {
-	cpumask_t mask;
-
 	if (cpu_latency_qos_request_active(&substream->latency_pm_qos_req))
 		cpu_latency_qos_remove_request(&substream->latency_pm_qos_req);
 
-	cpu_latency_qos_add_request(&substream->latency_pm_qos_req,
-				    MSM_LL_QOS_VALUE);
+	msm_fe_qos_update(substream, true);
+	return 0;
+}
+
+static int msm_fe_qos_hw_free(struct snd_pcm_substream *substream)
+{
+	msm_fe_qos_update(substream, false);
 	return 0;
 }
 
@@ -5463,6 +5492,7 @@ static int tfa98xx_init(struct snd_soc_pcm_runtime *rtd)
 
 static struct snd_soc_ops msm_fe_qos_ops = {
 	.prepare = msm_fe_qos_prepare,
+	.hw_free = msm_fe_qos_hw_free,
 };
 
 static struct snd_soc_ops msm_cdc_dma_be_ops = {

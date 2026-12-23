@@ -42,4 +42,32 @@ static inline void irq_latency_qos_set(struct irq_latency_qos *qos, int irq,
 				       latency_us);
 }
 
+/* The same for a few given CPUs, what PM_QOS_REQ_AFFINE_CORES was. */
+struct cpus_latency_qos {
+	struct dev_pm_qos_request req[4];
+};
+
+static inline void cpus_latency_qos_clear(struct cpus_latency_qos *qos)
+{
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(qos->req); i++)
+		if (dev_pm_qos_request_active(&qos->req[i]))
+			dev_pm_qos_remove_request(&qos->req[i]);
+}
+
+static inline void cpus_latency_qos_set(struct cpus_latency_qos *qos,
+					const struct cpumask *cpus, s32 latency_us)
+{
+	int cpu, i = 0;
+
+	cpus_latency_qos_clear(qos);
+	for_each_cpu(cpu, cpus) {
+		if (WARN_ON_ONCE(i == ARRAY_SIZE(qos->req)))
+			break;
+		dev_pm_qos_add_request(get_cpu_device(cpu), &qos->req[i++],
+				       DEV_PM_QOS_RESUME_LATENCY, latency_us);
+	}
+}
+
 #endif
