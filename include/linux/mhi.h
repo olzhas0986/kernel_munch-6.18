@@ -330,6 +330,7 @@ struct mhi_controller_config {
  * @timeout_ms: Timeout in ms for state transitions
  * @ready_timeout_ms: Timeout in ms for waiting device to be ready (optional)
  * @pm_state: MHI power management state
+ * @fast_pm_state: PM state before mhi_pm_fast_suspend()
  * @db_access: DB access states
  * @ee: MHI device execution environment
  * @dev_state: MHI device state
@@ -408,6 +409,7 @@ struct mhi_controller {
 	u32 timeout_ms;
 	u32 ready_timeout_ms;
 	u32 pm_state;
+	u32 fast_pm_state;
 	u32 db_access;
 	enum mhi_ee_type ee;
 	enum mhi_state dev_state;
@@ -686,6 +688,36 @@ int mhi_pm_resume(struct mhi_controller *mhi_cntrl);
  * Return: 0 if the resume succeeds, a negative error code otherwise
  */
 int mhi_pm_resume_force(struct mhi_controller *mhi_cntrl);
+
+/**
+ * mhi_pm_fast_suspend - Stop using a device that stays in M0 or M2
+ * @mhi_cntrl: MHI controller
+ *
+ * The device does not know about it. It goes on with its work and may write
+ * events to the memory of the host, but until mhi_pm_fast_resume() the host
+ * touches neither its registers nor its doorbells. For a link that is left to
+ * another processor.
+ *
+ * Return: 0, -EBUSY with pending transfers or -EIO in any other state
+ */
+int mhi_pm_fast_suspend(struct mhi_controller *mhi_cntrl);
+
+/**
+ * mhi_pm_fast_resume - Undo mhi_pm_fast_suspend()
+ * @mhi_cntrl: MHI controller
+ *
+ * Return: 0 if the resume succeeds, a negative error code otherwise
+ */
+int mhi_pm_fast_resume(struct mhi_controller *mhi_cntrl);
+
+/**
+ * mhi_pm_fast_suspended - Check for mhi_pm_fast_suspend()
+ * @mhi_cntrl: MHI controller
+ *
+ * Return: true while the host must not use the device. Its channels keep their
+ * state meanwhile.
+ */
+bool mhi_pm_fast_suspended(struct mhi_controller *mhi_cntrl);
 
 /**
  * mhi_download_rddm_image - Download ramdump image from device for

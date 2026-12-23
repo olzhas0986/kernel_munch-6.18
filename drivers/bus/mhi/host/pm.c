@@ -1118,6 +1118,99 @@ static void mhi_deassert_dev_wake(struct mhi_controller *mhi_cntrl,
 	spin_unlock_irqrestore(&mhi_cntrl->wlock, flags);
 }
 
+/* The tasklets of the event rings expect no change of the PM state. */
+static void mhi_event_tasks_enable(struct mhi_controller *mhi_cntrl, bool enable)
+{
+	struct mhi_event *mhi_event = mhi_cntrl->mhi_event;
+	int i;
+
+	for (i = 0; i < mhi_cntrl->total_ev_rings; i++, mhi_event++) {
+		if (mhi_event->offload_ev)
+			continue;
+		if (enable)
+			tasklet_enable(&mhi_event->task);
+		else
+			tasklet_disable(&mhi_event->task);
+	}
+}
+
+int mhi_pm_fast_suspend(struct mhi_controller *mhi_cntrl)
+{
+	enum mhi_pm_state state;
+	int ret = 0;
+
+	mhi_event_tasks_enable(mhi_cntrl, false);
+	write_lock_irq(&mhi_cntrl->pm_lock);
+
+	state = mhi_cntrl->pm_state;
+	if (state != MHI_PM_M0 && state != MHI_PM_M2) {
+		ret = -EIO;
+	} else if (atomic_read(&mhi_cntrl->dev_wake) ||
+		   atomic_read(&mhi_cntrl->pending_pkts)) {
+		ret = -EBUSY;
+	} else {
+		/* Finish the posted writes, the link may go away next. */
+		mhi_get_mhi_state(mhi_cntrl);
+		mhi_cntrl->fast_pm_state = state;
+		mhi_cntrl->pm_state = MHI_PM_M3;
+	}
+
+	write_unlock_irq(&mhi_cntrl->pm_lock);
+	mhi_event_tasks_enable(mhi_cntrl, true);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(mhi_pm_fast_suspend);
+
+bool mhi_pm_fast_suspended(struct mhi_controller *mhi_cntrl)
+{
+	return mhi_cntrl->pm_state == MHI_PM_M3 && mhi_cntrl->fast_pm_state;
+}
+EXPORT_SYMBOL_GPL(mhi_pm_fast_suspended);
+
+int mhi_pm_fast_resume(struct mhi_controller *mhi_cntrl)
+{
+	struct mhi_event *mhi_event = mhi_cntrl->mhi_event;
+	enum mhi_pm_state state;
+	bool in_m2;
+	int i, ret = 0;
+
+	mhi_event_tasks_enable(mhi_cntrl, false);
+	write_lock_irq(&mhi_cntrl->pm_lock);
+
+	state = mhi_cntrl->pm_state;
+	in_m2 = mhi_cntrl->fast_pm_state == MHI_PM_M2;
+	mhi_cntrl->fast_pm_state = 0;
+	if (state == MHI_PM_M3)
+		mhi_cntrl->pm_state = in_m2 ? MHI_PM_M2 : MHI_PM_M3_EXIT;
+
+	write_unlock_irq(&mhi_cntrl->pm_lock);
+
+	if (state != MHI_PM_M3) {
+		mhi_event_tasks_enable(mhi_cntrl, true);
+		return MHI_PM_IN_ERROR_STATE(state) ? -EIO : 0;
+	}
+
+	if (in_m2) {
+		read_lock_bh(&mhi_cntrl->pm_lock);
+		mhi_cntrl->wake_get(mhi_cntrl, true);
+		mhi_cntrl->wake_put(mhi_cntrl, true);
+		read_unlock_bh(&mhi_cntrl->pm_lock);
+	} else {
+		ret = mhi_pm_m0_transition(mhi_cntrl);
+	}
+	mhi_event_tasks_enable(mhi_cntrl, true);
+
+	/* The host has ignored the interrupts of the device up to now. */
+	mhi_intvec_threaded_handler(0, mhi_cntrl);
+	for (i = 0; i < mhi_cntrl->total_ev_rings; i++, mhi_event++)
+		if (!mhi_event->offload_ev)
+			mhi_irq_handler(0, mhi_event);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(mhi_pm_fast_resume);
+
 int mhi_async_power_up(struct mhi_controller *mhi_cntrl)
 {
 	struct mhi_event *mhi_event = mhi_cntrl->mhi_event;
