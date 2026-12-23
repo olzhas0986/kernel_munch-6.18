@@ -165,6 +165,9 @@ config USB_U_AUDIO
 config USB_F_SERIAL
 	tristate
 
+config USB_F_CDEV
+	tristate
+
 config USB_F_OBEX
 	tristate
 
@@ -260,6 +263,15 @@ config USB_CONFIGFS_SERIAL
 	select USB_F_SERIAL
 	help
 	  The function talks to the Linux-USB generic serial driver.
+
+config USB_CONFIGFS_F_CDEV
+	bool "USB Serial Character function"
+	select USB_F_CDEV
+	depends on USB_CONFIGFS
+	help
+	  A pair of bulk endpoints behind a character device (/dev/at_usbN)
+	  and an interrupt endpoint for the state of the modem lines. The
+	  port-bridge of the vendor connects it to the AT port of the modem.
 
 config USB_CONFIGFS_ACM
 	bool "Abstract Control Model (CDC ACM)"
