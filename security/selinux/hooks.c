@@ -6124,6 +6124,17 @@ static int nlmsg_sock_has_extended_perms(struct sock *sk, u32 perms, u16 nlmsg_t
 				      perms, driver, AVC_EXT_NLMSG, xperm, &ad);
 }
 
+static bool nlmsg_sock_has_android_perm(struct sock *sk, u16 nlmsg_type)
+{
+	struct sk_security_struct *sksec = selinux_sock(sk);
+	struct av_decision avd;
+	u32 perm;
+
+	return !selinux_nlmsg_lookup_android(sksec->sclass, nlmsg_type, &perm) &&
+	       !avc_has_perm_noaudit(current_sid(), sksec->sid, sksec->sclass,
+				     perm, 0, &avd);
+}
+
 static int selinux_netlink_send(struct sock *sk, struct sk_buff *skb)
 {
 	int rc = 0;
@@ -6150,8 +6161,9 @@ static int selinux_netlink_send(struct sock *sk, struct sk_buff *skb)
 		rc = selinux_nlmsg_lookup(sclass, nlh->nlmsg_type, &perm);
 		if (rc == 0) {
 			if (selinux_policycap_netlink_xperm()) {
-				rc = nlmsg_sock_has_extended_perms(
-					sk, perm, nlh->nlmsg_type);
+				if (!nlmsg_sock_has_android_perm(sk, nlh->nlmsg_type))
+					rc = nlmsg_sock_has_extended_perms(
+						sk, perm, nlh->nlmsg_type);
 			} else {
 				rc = sock_has_perm(sk, perm);
 			}

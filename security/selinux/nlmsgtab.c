@@ -231,3 +231,34 @@ int selinux_nlmsg_lookup(u16 sclass, u16 nlmsg_type, u32 *perm)
 	/* No messaging from userspace, or class unknown/unhandled */
 	return -ENOENT;
 }
+
+/*
+ * The permission that Android asked for before 6.13. The platform policy has
+ * it next to the extended permission, the policy of an older vendor partition
+ * has nothing else.
+ */
+int selinux_nlmsg_lookup_android(u16 sclass, u16 nlmsg_type, u32 *perm)
+{
+	switch (sclass) {
+	case SECCLASS_NETLINK_ROUTE_SOCKET:
+		switch (nlmsg_type) {
+		case RTM_GETLINK:
+			*perm = NETLINK_ROUTE_SOCKET__NLMSG_READPRIV;
+			return 0;
+		case RTM_GETNEIGH:
+		case RTM_GETNEIGHTBL:
+			*perm = NETLINK_ROUTE_SOCKET__NLMSG_GETNEIGH;
+			return 0;
+		}
+		return nlmsg_perm(nlmsg_type, perm, nlmsg_route_perms,
+				  sizeof(nlmsg_route_perms));
+	case SECCLASS_NETLINK_TCPDIAG_SOCKET:
+		return nlmsg_perm(nlmsg_type, perm, nlmsg_tcpdiag_perms,
+				  sizeof(nlmsg_tcpdiag_perms));
+	case SECCLASS_NETLINK_XFRM_SOCKET:
+		return nlmsg_perm(nlmsg_type, perm, nlmsg_xfrm_perms,
+				  sizeof(nlmsg_xfrm_perms));
+	}
+
+	return -ENOENT;
+}
