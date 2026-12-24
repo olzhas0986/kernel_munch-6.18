@@ -91,9 +91,11 @@ static DEVICE_ATTR_RO(ambient_sensor);
 /* 1 while the panel is lit */
 static ssize_t screen_state_show(struct device *dev, struct device_attribute *a, char *buf)
 {
-	struct backlight_device *bd = backlight_device_get_by_name("panel0-backlight");
+	struct backlight_device *bd = NULL;
 	int on = 1;
 
+	if (IS_REACHABLE(CONFIG_BACKLIGHT_CLASS_DEVICE))
+		bd = backlight_device_get_by_name("panel0-backlight");
 	if (bd) {
 		on = bd->props.power == BACKLIGHT_POWER_ON && bd->props.brightness > 0 &&
 		     !(bd->props.state & (BL_CORE_SUSPENDED | BL_CORE_FBBLANK));
