@@ -168,6 +168,9 @@ config USB_F_SERIAL
 config USB_F_CDEV
 	tristate
 
+config USB_F_MTP
+	tristate
+
 config USB_F_OBEX
 	tristate
 
@@ -272,6 +275,14 @@ config USB_CONFIGFS_F_CDEV
 	  A pair of bulk endpoints behind a character device (/dev/at_usbN)
 	  and an interrupt endpoint for the state of the modem lines. The
 	  port-bridge of the vendor connects it to the AT port of the modem.
+
+config USB_CONFIGFS_F_MTP
+	bool "MTP function"
+	select USB_F_MTP
+	depends on USB_CONFIGFS
+	help
+	  The Media Transfer Protocol behind a character device (/dev/mtp_usb).
+	  Android itself uses FunctionFS for MTP, but TWRP opens this device.
 
 config USB_CONFIGFS_ACM
 	bool "Abstract Control Model (CDC ACM)"
