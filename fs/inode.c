@@ -2628,6 +2628,40 @@ void inode_init_owner(struct mnt_idmap *idmap, struct inode *inode,
 }
 EXPORT_SYMBOL_NS(inode_init_owner, "ANDROID_GKI_VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");
 
+/*
+ * The kernels with sdcardfs left the files of /data/media to media_rw, those of
+ * an app with the external storage group of the app. sdcardfs decided about the
+ * access itself and came as media_rw. Without it the files are out of reach:
+ * MediaProvider only has the group media_rw, and an app is not in its external
+ * storage group. New files in these directories take over the group, but the app
+ * and MediaProvider cannot use those of each other.
+ *
+ * Let both of them act as the owner.
+ */
+#define AID_USER_OFFSET		100000
+#define AID_MEDIA_RW		1023
+#define AID_MEDIA_OBB		1059
+#define AID_APP_START		10000
+#define AID_APP_RANGE		10000
+#define AID_EXT_GID_START	30000	/* external files of an app */
+#define AID_EXT_CACHE_GID_END	49999	/* external cache of an app */
+
+bool inode_sdcardfs_owner(const struct inode *inode)
+{
+	uid_t owner = __kuid_val(inode->i_uid) % AID_USER_OFFSET;
+	gid_t gid = __kgid_val(inode->i_gid);
+	gid_t group = gid % AID_USER_OFFSET;
+	bool app_group = group >= AID_EXT_GID_START &&
+			 group <= AID_EXT_CACHE_GID_END;
+
+	if (app_group && __kuid_val(current_fsuid()) ==
+	    gid - group + AID_APP_START + group % AID_APP_RANGE)
+		return true;
+
+	return (app_group || owner == AID_MEDIA_RW || owner == AID_MEDIA_OBB) &&
+	       in_group_p(KGIDT_INIT(AID_MEDIA_RW));
+}
+
 /**
  * inode_owner_or_capable - check current task permissions to inode
  * @idmap: idmap of the mount the inode was found from
@@ -2649,7 +2683,7 @@ bool inode_owner_or_capable(struct mnt_idmap *idmap,
 	struct user_namespace *ns;
 
 	vfsuid = i_uid_into_vfsuid(idmap, inode);
-	if (vfsuid_eq_kuid(vfsuid, current_fsuid()))
+	if (vfsuid_eq_kuid(vfsuid, current_fsuid()) || inode_sdcardfs_owner(inode))
 		return true;
 
 	ns = current_user_ns();

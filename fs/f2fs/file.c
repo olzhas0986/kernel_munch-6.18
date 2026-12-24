@@ -1296,54 +1296,7 @@ err_out:
 	return err;
 }
 
-/*
- * The kernels with sdcardfs left files on /data/media that belong to media_rw,
- * with the external storage group of the app. sdcardfs did every access as
- * media_rw. Without it nobody may write there: MediaProvider only has the group
- * media_rw, and an app does not have its external storage group.
- *
- * Give the rights of the owner media_rw to its group and to the app.
- */
-#define F2FS_AID_USER_OFFSET	100000
-#define F2FS_AID_MEDIA_RW	1023
-#define F2FS_AID_APP_START	10000
-#define F2FS_AID_EXT_START	30000	/* AID_EXT_GID_START */
-#define F2FS_AID_EXT_END	49999	/* AID_EXT_CACHE_GID_END */
-#define F2FS_AID_APP_RANGE	10000
-
-static bool f2fs_media_rw_access(struct inode *inode, int mask)
-{
-	uid_t uid = from_kuid(&init_user_ns, inode->i_uid);
-	gid_t gid = from_kgid(&init_user_ns, inode->i_gid);
-	uid_t user = uid - uid % F2FS_AID_USER_OFFSET;
-	gid_t ext = gid % F2FS_AID_USER_OFFSET;
-
-	if (uid % F2FS_AID_USER_OFFSET != F2FS_AID_MEDIA_RW)
-		return false;
-	mask &= MAY_READ | MAY_WRITE | MAY_EXEC;
-	if (mask & ~(inode->i_mode >> 6))
-		return false;
-
-	if (in_group_p(make_kgid(&init_user_ns, uid)))
-		return true;
-
-	return gid - ext == user &&
-	       ext >= F2FS_AID_EXT_START && ext <= F2FS_AID_EXT_END &&
-	       from_kuid(&init_user_ns, current_fsuid()) ==
-	       user + F2FS_AID_APP_START + ext % F2FS_AID_APP_RANGE;
-}
-
-int f2fs_permission(struct mnt_idmap *idmap, struct inode *inode, int mask)
-{
-	int err = generic_permission(idmap, inode, mask);
-
-	if (err == -EACCES && f2fs_media_rw_access(inode, mask))
-		return 0;
-	return err;
-}
-
 const struct inode_operations f2fs_file_inode_operations = {
-	.permission	= f2fs_permission,
 	.getattr	= f2fs_getattr,
 	.setattr	= f2fs_setattr,
 	.get_inode_acl	= f2fs_get_acl,

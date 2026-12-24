@@ -473,6 +473,10 @@ int generic_permission(struct mnt_idmap *idmap, struct inode *inode,
 	if (ret != -EACCES)
 		return ret;
 
+	if (inode_sdcardfs_owner(inode) &&
+	    !(mask & (MAY_READ | MAY_WRITE | MAY_EXEC) & ~(inode->i_mode >> 6)))
+		return 0;
+
 	if (S_ISDIR(inode->i_mode)) {
 		/* DACs are overridable for directories */
 		if (!(mask & MAY_WRITE))
