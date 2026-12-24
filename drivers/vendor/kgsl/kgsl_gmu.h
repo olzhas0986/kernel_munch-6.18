@@ -138,11 +138,6 @@ enum gmu_load_mode {
 	INVALID_LOAD
 };
 
-struct kgsl_mailbox {
-	struct mbox_client *client;
-	struct mbox_chan *channel;
-};
-
 /**
  * struct gmu_device - GMU device structure
  * @ver: GMU Version information
@@ -170,7 +165,7 @@ struct kgsl_mailbox {
  * @ccl: CNOC BW scaling client
  * @idle_level: Minimal GPU idle power level
  * @fault_count: GMU fault count
- * @mailbox: Messages to AOP for ACD enable/disable go through this
+ * @aop: Messages to AOP for ACD enable/disable go through this
  * @log_wptr_retention: Store the log wptr offset on slumber
  */
 struct gmu_device {
@@ -204,7 +199,7 @@ struct gmu_device {
 	unsigned int ccl;
 	unsigned int idle_level;
 	unsigned int fault_count;
-	struct kgsl_mailbox mailbox;
+	struct qmp *aop;
 	bool preallocations;
 	struct gmu_memdesc kmem_entries[GMU_KERNEL_ENTRIES];
 	unsigned long kmem_bitmap;

@@ -8,11 +8,11 @@
 #include <linux/firmware.h>
 #include <linux/io.h>
 #include <linux/iommu.h>
-#include <linux/mailbox_client.h>
 #include <linux/msm-bus.h>
 #include <linux/of_platform.h>
 #include <linux/regulator/consumer.h>
 #include <linux/slab.h>
+#include <linux/soc/qcom/qcom_aoss.h>
 #include <soc/qcom/cmd-db.h>
 
 #include "adreno.h"
@@ -1097,71 +1097,43 @@ static int gmu_regulators_probe(struct gmu_device *gmu,
 	return 0;
 }
 
-struct mbox_message {
-	uint32_t len;
-	void *msg;
-};
-
 static void gmu_aop_send_acd_state(struct kgsl_device *device, bool flag)
 {
 	struct gmu_device *gmu = KGSL_GMU_DEVICE(device);
-	struct mbox_message msg;
-	char msg_buf[33];
 	int ret;
 
-	if (!gmu->mailbox.client)
+	if (!gmu->aop)
 		return;
 
-	msg.len = scnprintf(msg_buf, sizeof(msg_buf),
-			"{class: gpu, res: acd, value: %d}", flag);
-	msg.msg = msg_buf;
-
-	ret = mbox_send_message(gmu->mailbox.channel, &msg);
-	if (ret < 0)
+	ret = qmp_send(gmu->aop, "{class: gpu, res: acd, value: %d}", flag);
+	if (ret)
 		dev_err(&gmu->pdev->dev,
-				"AOP mbox send message failed: %d\n", ret);
+				"AOP did not take the ACD state: %d\n", ret);
 }
 
-static void gmu_aop_mailbox_destroy(struct kgsl_device *device)
+static void gmu_aop_put(struct kgsl_device *device)
 {
 	struct adreno_device *adreno_dev = ADRENO_DEVICE(device);
 	struct gmu_device *gmu = KGSL_GMU_DEVICE(device);
-	struct kgsl_mailbox *mailbox = &gmu->mailbox;
 
-	if (!mailbox->client)
+	if (!gmu->aop)
 		return;
 
-	mbox_free_channel(mailbox->channel);
-	mailbox->channel = NULL;
-
-	kfree(mailbox->client);
-	mailbox->client = NULL;
+	qmp_put(gmu->aop);
+	gmu->aop = NULL;
 
 	clear_bit(ADRENO_ACD_CTRL, &adreno_dev->pwrctrl_flag);
 }
 
-static int gmu_aop_mailbox_init(struct kgsl_device *device,
-		struct gmu_device *gmu)
+static int gmu_aop_get(struct kgsl_device *device, struct gmu_device *gmu)
 {
 	struct adreno_device *adreno_dev = ADRENO_DEVICE(device);
-	struct kgsl_mailbox *mailbox = &gmu->mailbox;
+	struct qmp *aop = qmp_get(&gmu->pdev->dev);
 
-	mailbox->client = kzalloc(sizeof(*mailbox->client), GFP_KERNEL);
-	if (!mailbox->client)
-		return -ENOMEM;
+	if (IS_ERR(aop))
+		return PTR_ERR(aop);
 
-	mailbox->client->dev = &gmu->pdev->dev;
-	mailbox->client->tx_block = true;
-	mailbox->client->tx_tout = 1000;
-	mailbox->client->knows_txdone = false;
-
-	mailbox->channel = mbox_request_channel(mailbox->client, 0);
-	if (IS_ERR(mailbox->channel)) {
-		kfree(mailbox->client);
-		mailbox->client = NULL;
-		return PTR_ERR(mailbox->channel);
-	}
-
+	gmu->aop = aop;
 	set_bit(ADRENO_ACD_CTRL, &adreno_dev->pwrctrl_flag);
 	return 0;
 }
@@ -1171,7 +1143,7 @@ static int gmu_acd_set(struct kgsl_device *device, unsigned int val)
 	struct adreno_device *adreno_dev = ADRENO_DEVICE(device);
 	struct gmu_device *gmu = KGSL_GMU_DEVICE(device);
 
-	if (!gmu->mailbox.client)
+	if (!gmu->aop)
 		return -EINVAL;
 
 	/* Don't do any unneeded work if ACD is already in the correct state */
@@ -1287,10 +1259,10 @@ static void gmu_acd_probe(struct kgsl_device *device, struct gmu_device *gmu,
 
 	cmd->num_levels = cmd_idx;
 
-	ret = gmu_aop_mailbox_init(device, gmu);
+	ret = gmu_aop_get(device, gmu);
 	if (ret)
 		dev_err(&gmu->pdev->dev,
-			"AOP mailbox init failed: %d\n", ret);
+			"no messages to AOP, ACD stays off: %d\n", ret);
 }
 
 /* Do not access any GMU registers in GMU probe function */
@@ -1770,7 +1742,7 @@ static void gmu_remove(struct kgsl_device *device)
 
 	gmu_stop(device);
 
-	gmu_aop_mailbox_destroy(device);
+	gmu_aop_put(device);
 
 	while ((i < MAX_GMU_CLKS) && gmu->clks[i]) {
 		gmu->clks[i] = NULL;
