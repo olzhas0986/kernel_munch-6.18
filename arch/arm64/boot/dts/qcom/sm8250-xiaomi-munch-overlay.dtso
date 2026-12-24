@@ -293,6 +293,15 @@
 			regulator-max-microvolt = <1208000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
+
+		/* Fingerprint sensor, if it is the one from FPC */
+		vreg_l5c_1p8: ldo5 {
+			regulator-name = "vreg_l5c_1p8";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_LPM>;
+		};
+
 		ldo6 {
 			regulator-name = "vreg_l6c_2p9";
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_LPM>;
@@ -1303,7 +1312,21 @@
 	};
 };
 
+/* A phone has one of the two fingerprint sensors, the HAL finds out which */
 &soc {
+	/* The HAL looks for this name */
+	fingerprint_fpc {
+		compatible = "fpc,fpc1020";
+
+		irq-gpios = <&tlmm 23 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&tlmm 24 GPIO_ACTIVE_LOW>;
+
+		vdd-supply = <&vreg_l5c_1p8>;
+
+		pinctrl-0 = <&fp_int_default>;
+		pinctrl-names = "default";
+	};
+
 	fingerprint_goodix {
 		compatible = "goodix,gf3626";
 
