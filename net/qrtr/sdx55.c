@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+#include <linux/device.h>
 #include <linux/module.h>
 #include <linux/skbuff.h>
 #include <net/sock.h>
@@ -10,6 +11,7 @@
 struct qrtr_sdx55 {
 	struct qrtr_endpoint endpoint;
 	struct mhi_device *mhi_dev;
+	struct wakeup_source *ws;
 	spinlock_t tx_lock;
 };
 
@@ -52,9 +54,14 @@ static void qrtr_sdx55_rx(struct mhi_device *mhi_dev, struct mhi_result *result)
 {
 	struct qrtr_sdx55 *link = dev_get_drvdata(&mhi_dev->dev);
 
+	if (result->transaction_status)
+		return;
+
+	/* A call or an SMS must not wait until something else wakes the phone. */
+	pm_wakeup_ws_event(link->ws, 0, true);
+
 	/* MHI owns and recycles the auto-queued IPCR receive buffers. */
-	if (!result->transaction_status &&
-	    qrtr_endpoint_post(&link->endpoint, result->buf_addr, result->bytes_xferd) == -EINVAL)
+	if (qrtr_endpoint_post(&link->endpoint, result->buf_addr, result->bytes_xferd) == -EINVAL)
 		dev_err_ratelimited(&mhi_dev->dev, "Invalid QRTR packet\n");
 }
 
@@ -70,11 +77,15 @@ static int qrtr_sdx55_probe(struct mhi_device *mhi_dev, const struct mhi_device_
 	link->mhi_dev = mhi_dev;
 	link->endpoint.xmit = qrtr_sdx55_send;
 	spin_lock_init(&link->tx_lock);
+	/* the name of msm-4.19, 3 is the node of the modem */
+	link->ws = wakeup_source_register(&mhi_dev->dev, "qrtr_3");
 	dev_set_drvdata(&mhi_dev->dev, link);
 
 	ret = qrtr_endpoint_register(&link->endpoint, QRTR_EP_NID_AUTO);
-	if (ret)
+	if (ret) {
 		dev_set_drvdata(&mhi_dev->dev, NULL);
+		wakeup_source_unregister(link->ws);
+	}
 	return ret;
 }
 
@@ -84,6 +95,7 @@ static void qrtr_sdx55_remove(struct mhi_device *mhi_dev)
 
 	qrtr_endpoint_unregister(&link->endpoint);
 	dev_set_drvdata(&mhi_dev->dev, NULL);
+	wakeup_source_unregister(link->ws);
 }
 
 static const struct mhi_device_id qrtr_sdx55_ids[] = {
