@@ -92,8 +92,14 @@ static const struct attribute_group bw_hwmon_group = {
 	.attrs = bw_hwmon_attrs,
 };
 
+/* devfreq keeps its statistics by the entries of the table */
 static int bus_node_target(struct device *dev, unsigned long *freq, u32 flags)
 {
+	struct dev_pm_opp *opp = devfreq_recommended_opp(dev, freq, flags);
+
+	if (IS_ERR(opp))
+		return PTR_ERR(opp);
+	dev_pm_opp_put(opp);
 	return 0;
 }
 
