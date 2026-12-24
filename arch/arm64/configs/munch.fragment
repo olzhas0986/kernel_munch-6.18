@@ -72,8 +72,6 @@ CONFIG_SCSI_UFS_CRYPTO=y
 CONFIG_QCOM_INLINE_CRYPTO_ENGINE=y
 CONFIG_PHY_QCOM_QMP=y
 CONFIG_PHY_QCOM_QMP_UFS=y
-CONFIG_PHY_QCOM_QMP_COMBO=y
-CONFIG_PHY_QCOM_QMP_USB=y
 CONFIG_PHY_QCOM_QMP_PCIE=y
 # usb (peripheral for adb)
 CONFIG_USB_DWC3=y
@@ -88,6 +86,7 @@ CONFIG_USB_CONFIGFS_F_CDEV=y
 CONFIG_USB_CONFIGFS_F_MTP=y
 CONFIG_TYPEC=y
 # debug: log survives warm reset, stock 4.19 reads it back from pstore
+CONFIG_DEBUG_FS=y
 CONFIG_PSTORE=y
 CONFIG_PSTORE_CONSOLE=y
 CONFIG_PSTORE_PMSG=y
@@ -148,7 +147,6 @@ CONFIG_CNSS_ASYNC=y
 CONFIG_QCA_CLD_WLAN=y
 CONFIG_QCA_CLD_WLAN_PROFILE="qca6390"
 CONFIG_STAGING=y
-CONFIG_CFI_PERMISSIVE=y
 CONFIG_MSM_BT_POWER=y
 CONFIG_QCOM_BAM_DMA=y
 CONFIG_SLIMBUS=y
@@ -204,3 +202,269 @@ CONFIG_USB_ACM=y
 CONFIG_USB_SERIAL=y
 CONFIG_USB_SERIAL_FTDI_SIO=y
 CONFIG_KSU=y
+
+# What gki_defconfig builds in for every phone and this one has no use for
+
+# The type data (BTF) lets the BPF programs of Android find the fields of kernel
+# structures: the CPU time of the apps in the battery statistics needs it. None
+# of them looks at drivers, which are more than half of it
+CONFIG_DEBUG_INFO_BTF=y
+CONFIG_DEBUG_INFO_BTF_NO_DRIVERS=y
+# CONFIG_DEBUG_INFO_BTF_MODULES is not set
+# CONFIG_SCHED_CLASS_EXT is not set
+
+# Debug helpers that nothing on the phone uses
+# CONFIG_MEM_ALLOC_PROFILING is not set
+# CONFIG_PAGE_OWNER is not set
+# CONFIG_PAGE_PINNER is not set
+# CONFIG_SLUB_DEBUG is not set
+# CONFIG_DAMON is not set
+# CONFIG_CMA_DEBUGFS is not set
+# CONFIG_PM_ADVANCED_DEBUG is not set
+# CONFIG_BLK_DEBUG_FS is not set
+# CONFIG_TRACE_MMIO_ACCESS is not set
+# CONFIG_KUNIT is not set
+# CONFIG_MODVERSIONS is not set
+# CONFIG_MODULE_SCMVERSION is not set
+# CONFIG_PROC_EVENTS is not set
+# CONFIG_CONNECTOR is not set
+# CONFIG_EFI_VARS_PSTORE is not set
+# CONFIG_THERMAL_EMULATION is not set
+# CONFIG_USB_XHCI_DBGCAP is not set
+# CONFIG_DYNAMIC_DEBUG_CORE is not set
+# CONFIG_DEBUG_MISC is not set
+
+# Cortex-A77 and A55 (ARMv8.2) have none of this. Without pointer
+# authentication the shadow call stack is compiled in and needs no unwind tables
+# to patch the code at boot (5 MB)
+# CONFIG_ARM64_PTR_AUTH is not set
+# CONFIG_ARM64_BTI is not set
+# CONFIG_ARM64_BTI_KERNEL is not set
+# CONFIG_ARM64_MTE is not set
+# CONFIG_ARM64_E0PD is not set
+# CONFIG_ARM64_SVE is not set
+# CONFIG_ARM64_SME is not set
+# CONFIG_ARM64_GCS is not set
+# CONFIG_ARM64_POE is not set
+# CONFIG_ARM64_HAFT is not set
+# CONFIG_ARM64_AMU_EXTN is not set
+# CONFIG_ARM64_EPAN is not set
+# CONFIG_ARM64_TLB_RANGE is not set
+# CONFIG_KASAN is not set
+# CONFIG_CPU_BIG_ENDIAN is not set
+
+# It only printed warnings here (permissive), so it did not protect anything
+# CONFIG_CFI is not set
+
+# A second interrupt priority for NMIs. The firmware of the phone hangs with it,
+# but every local_irq_save() pays for it
+# CONFIG_ARM64_PSEUDO_NMI is not set
+
+# CPU errata of other cores and SoCs
+# CONFIG_ARM64_ERRATUM_826319 is not set
+# CONFIG_ARM64_ERRATUM_827319 is not set
+# CONFIG_ARM64_ERRATUM_824069 is not set
+# CONFIG_ARM64_ERRATUM_819472 is not set
+# CONFIG_ARM64_ERRATUM_832075 is not set
+# CONFIG_ARM64_ERRATUM_1742098 is not set
+# CONFIG_ARM64_ERRATUM_845719 is not set
+# CONFIG_ARM64_ERRATUM_843419 is not set
+# CONFIG_ARM64_ERRATUM_1418040 is not set
+# CONFIG_ARM64_ERRATUM_1165522 is not set
+# CONFIG_ARM64_ERRATUM_1319367 is not set
+# CONFIG_ARM64_ERRATUM_1463225 is not set
+# CONFIG_ARM64_ERRATUM_2051678 is not set
+# CONFIG_ARM64_ERRATUM_2077057 is not set
+# CONFIG_ARM64_ERRATUM_2658417 is not set
+# CONFIG_ARM64_ERRATUM_2119858 is not set
+# CONFIG_ARM64_ERRATUM_2139208 is not set
+# CONFIG_ARM64_ERRATUM_2054223 is not set
+# CONFIG_ARM64_ERRATUM_2067961 is not set
+# CONFIG_ARM64_ERRATUM_2253138 is not set
+# CONFIG_ARM64_ERRATUM_2224489 is not set
+# CONFIG_ARM64_ERRATUM_2064142 is not set
+# CONFIG_ARM64_ERRATUM_2038923 is not set
+# CONFIG_ARM64_ERRATUM_1902691 is not set
+# CONFIG_ARM64_ERRATUM_2645198 is not set
+# CONFIG_ARM64_ERRATUM_2966298 is not set
+# CONFIG_ARM64_ERRATUM_3117295 is not set
+# CONFIG_ARM64_ERRATUM_4311569 is not set
+# CONFIG_AMPERE_ERRATUM_AC03_CPU_38 is not set
+# CONFIG_AMPERE_ERRATUM_AC04_CPU_23 is not set
+# CONFIG_CAVIUM_ERRATUM_22375 is not set
+# CONFIG_CAVIUM_ERRATUM_23144 is not set
+# CONFIG_CAVIUM_ERRATUM_23154 is not set
+# CONFIG_CAVIUM_ERRATUM_27456 is not set
+# CONFIG_CAVIUM_ERRATUM_30115 is not set
+# CONFIG_CAVIUM_TX2_ERRATUM_219 is not set
+# CONFIG_FUJITSU_ERRATUM_010001 is not set
+# CONFIG_HISILICON_ERRATUM_161600802 is not set
+# CONFIG_HISILICON_ERRATUM_162100801 is not set
+# CONFIG_NVIDIA_CARMEL_CNP_ERRATUM is not set
+# CONFIG_QCOM_FALKOR_ERRATUM_1003 is not set
+# CONFIG_QCOM_FALKOR_ERRATUM_1009 is not set
+# CONFIG_QCOM_QDF2400_ERRATUM_0065 is not set
+# CONFIG_QCOM_FALKOR_ERRATUM_E1041 is not set
+# CONFIG_ROCKCHIP_ERRATUM_3568002 is not set
+# CONFIG_ROCKCHIP_ERRATUM_3588001 is not set
+# CONFIG_SOCIONEXT_SYNQUACER_PREITS is not set
+
+# Other SoCs
+# CONFIG_ARCH_HISI is not set
+# CONFIG_ARCH_SUNXI is not set
+# CONFIG_ARCH_TEGRA is not set
+# CONFIG_ARM_TIMER_SP804 is not set
+# CONFIG_SERIAL_8250 is not set
+# CONFIG_SERIAL_OF_PLATFORM is not set
+# CONFIG_SERIAL_AMBA_PL011 is not set
+# CONFIG_SERIAL_SAMSUNG is not set
+# CONFIG_SERIAL_SPRD is not set
+# CONFIG_HVC_DCC is not set
+# CONFIG_RTC_DRV_PL030 is not set
+# CONFIG_RTC_DRV_PL031 is not set
+# CONFIG_GPIO_PL061 is not set
+# CONFIG_GPIO_GENERIC_PLATFORM is not set
+# CONFIG_PINCTRL_SINGLE is not set
+# CONFIG_COMMON_CLK_SCPI is not set
+# CONFIG_ARM_SCPI_PROTOCOL is not set
+# CONFIG_ARM_SCMI_PROTOCOL is not set
+# CONFIG_ARM_SDE_INTERFACE is not set
+# CONFIG_HW_RANDOM_ARM_SMCCC_TRNG is not set
+# CONFIG_ARM_SMCCC_SOC_ID is not set
+# CONFIG_MFD_ACT8945A is not set
+# CONFIG_SRAM is not set
+# CONFIG_PCIE_KIRIN is not set
+# CONFIG_PCI_HOST_GENERIC is not set
+# CONFIG_PCIE_DW_PLAT_EP is not set
+# CONFIG_PCI_ENDPOINT is not set
+# CONFIG_PHY_QCOM_QMP_PCIE_8996 is not set
+# CONFIG_QCOM_EBI2 is not set
+# CONFIG_SCSI_UFS_DWC_TC_PLATFORM is not set
+# CONFIG_SCSI_UFSHCD_PCI is not set
+# CONFIG_EDAC is not set
+# CONFIG_RAS is not set
+# CONFIG_I3C is not set
+# CONFIG_UIO is not set
+
+# The hypervisor belongs to Qualcomm, so there are no virtual machines, and we
+# are not one either
+# CONFIG_VIRTUALIZATION is not set
+# CONFIG_GUNYAH is not set
+# CONFIG_VIRT_DRIVERS is not set
+# CONFIG_VFIO is not set
+# CONFIG_VHOST_MENU is not set
+# CONFIG_VIRTIO_MENU is not set
+# CONFIG_VIRTIO_PCI is not set
+# CONFIG_VIRTIO_FS is not set
+# CONFIG_VSOCKETS is not set
+# CONFIG_ARM_PKVM_GUEST is not set
+# CONFIG_PKVM_PVIOMMU is not set
+# CONFIG_EFI is not set
+# CONFIG_PTP_1588_CLOCK_KVM is not set
+
+# Hardware that the phone neither has nor can get over USB
+# CONFIG_MMC is not set
+# CONFIG_LIBNVDIMM is not set
+# CONFIG_DAX is not set
+# CONFIG_BLK_DEV_NVME is not set
+# CONFIG_USB_EHCI_HCD is not set
+# CONFIG_USB_DWC3_HAPS is not set
+# CONFIG_USB_DWC3_GENERIC_PLAT is not set
+# CONFIG_TYPEC_UCSI is not set
+# CONFIG_TYPEC_TCPM is not set
+# CONFIG_TYPEC_TCPCI is not set
+# CONFIG_TYPEC_DP_ALTMODE is not set
+# CONFIG_TYPEC_TBT_ALTMODE is not set
+# CONFIG_HOTPLUG_PCI is not set
+# CONFIG_PCI_IOV is not set
+# CONFIG_WLAN_VENDOR_MICROCHIP is not set
+# CONFIG_WLAN_VENDOR_PURELIFI is not set
+# CONFIG_WLAN_VENDOR_SILABS is not set
+# CONFIG_SURFACE_PLATFORMS is not set
+# CONFIG_MEDIA_CEC_SUPPORT is not set
+# CONFIG_USB_GSPCA is not set
+# CONFIG_DRM_ACCEL is not set
+# CONFIG_I2C_HID is not set
+# CONFIG_HIBERNATION is not set
+# CONFIG_POWERCAP is not set
+# CONFIG_CPU_IDLE_THERMAL is not set
+# CONFIG_ARM64_BRBE is not set
+# CONFIG_HWMON is not set
+# CONFIG_FPGA is not set
+# CONFIG_GNSS is not set
+# CONFIG_PHY_QCOM_QMP_COMBO is not set
+# CONFIG_PHY_QCOM_QMP_USB is not set
+# CONFIG_PHY_QCOM_QMP_USB_LEGACY is not set
+# CONFIG_HID_ROCCAT is not set
+# CONFIG_HID_PICOLCD is not set
+# CONFIG_HID_PRODIKEYS is not set
+# CONFIG_ANDROID_DEBUG_KINFO is not set
+
+# Code pages for the short names on old memory cards. Android asks for UTF-8
+# CONFIG_NLS_CODEPAGE_737 is not set
+# CONFIG_NLS_CODEPAGE_775 is not set
+# CONFIG_NLS_CODEPAGE_850 is not set
+# CONFIG_NLS_CODEPAGE_852 is not set
+# CONFIG_NLS_CODEPAGE_855 is not set
+# CONFIG_NLS_CODEPAGE_857 is not set
+# CONFIG_NLS_CODEPAGE_860 is not set
+# CONFIG_NLS_CODEPAGE_861 is not set
+# CONFIG_NLS_CODEPAGE_862 is not set
+# CONFIG_NLS_CODEPAGE_863 is not set
+# CONFIG_NLS_CODEPAGE_864 is not set
+# CONFIG_NLS_CODEPAGE_865 is not set
+# CONFIG_NLS_CODEPAGE_866 is not set
+# CONFIG_NLS_CODEPAGE_869 is not set
+# CONFIG_NLS_CODEPAGE_936 is not set
+# CONFIG_NLS_CODEPAGE_950 is not set
+# CONFIG_NLS_CODEPAGE_932 is not set
+# CONFIG_NLS_CODEPAGE_949 is not set
+# CONFIG_NLS_CODEPAGE_874 is not set
+# CONFIG_NLS_ISO8859_8 is not set
+# CONFIG_NLS_CODEPAGE_1250 is not set
+# CONFIG_NLS_CODEPAGE_1251 is not set
+# CONFIG_NLS_ISO8859_2 is not set
+# CONFIG_NLS_ISO8859_3 is not set
+# CONFIG_NLS_ISO8859_4 is not set
+# CONFIG_NLS_ISO8859_5 is not set
+# CONFIG_NLS_ISO8859_6 is not set
+# CONFIG_NLS_ISO8859_7 is not set
+# CONFIG_NLS_ISO8859_9 is not set
+# CONFIG_NLS_ISO8859_13 is not set
+# CONFIG_NLS_ISO8859_14 is not set
+# CONFIG_NLS_ISO8859_15 is not set
+# CONFIG_NLS_KOI8_R is not set
+# CONFIG_NLS_KOI8_U is not set
+# CONFIG_NLS_MAC_ROMAN is not set
+# CONFIG_NLS_MAC_CELTIC is not set
+# CONFIG_NLS_MAC_CENTEURO is not set
+# CONFIG_NLS_MAC_CROATIAN is not set
+# CONFIG_NLS_MAC_CYRILLIC is not set
+# CONFIG_NLS_MAC_GAELIC is not set
+# CONFIG_NLS_MAC_GREEK is not set
+# CONFIG_NLS_MAC_ICELAND is not set
+# CONFIG_NLS_MAC_INUIT is not set
+# CONFIG_NLS_MAC_ROMANIAN is not set
+# CONFIG_NLS_MAC_TURKISH is not set
+# CONFIG_MSDOS_FS is not set
+
+# Helpers for modules out of the tree: only the groups that our drivers use
+# CONFIG_GKI_HACKS_TO_FIX is not set
+CONFIG_GKI_HIDDEN_DMA_CONFIGS=y
+CONFIG_GKI_HIDDEN_SND_CONFIGS=y
+CONFIG_GKI_HIDDEN_SND_SOC_CONFIGS=y
+CONFIG_GKI_HIDDEN_USB_CONFIGS=y
+CONFIG_GKI_HIDDEN_QCOM_CONFIGS=y
+CONFIG_GKI_HIDDEN_MEDIA_CONFIGS=y
+CONFIG_GKI_HIDDEN_IRQ_CONFIGS=y
+CONFIG_GKI_HIDDEN_RPMSG_CONFIGS=y
+CONFIG_GKI_HIDDEN_REGMAP_CONFIGS=y
+CONFIG_GKI_HIDDEN_GPU_CONFIGS=y
+CONFIG_GKI_HIDDEN_PHY_CONFIGS=y
+CONFIG_GKI_HIDDEN_SOC_BUS_CONFIGS=y
+CONFIG_GKI_HIDDEN_IOMMU_CONFIGS=y
+CONFIG_GKI_HIDDEN_MM_CONFIGS=y
+CONFIG_GKI_LEGACY_WEXT_ALLCONFIG=y
+CONFIG_EXTCON=y
+CONFIG_IOSCHED_BFQ=y
+CONFIG_BFQ_GROUP_IOSCHED=y
