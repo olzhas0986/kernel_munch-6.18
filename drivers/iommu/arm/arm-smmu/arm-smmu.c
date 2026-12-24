@@ -51,6 +51,9 @@
  */
 #define QCOM_DUMMY_VAL -1
 
+/* Unmap this many pages or more at once: flush the context, not each page */
+#define ARM_SMMU_MAX_TLBI_PAGES		32
+
 #define MSI_IOVA_BASE			0x8000000
 #define MSI_IOVA_LENGTH			0x100000
 
@@ -1405,15 +1408,30 @@ static size_t arm_smmu_unmap_pages(struct iommu_domain *domain, unsigned long io
 				   size_t pgsize, size_t pgcount,
 				   struct iommu_iotlb_gather *iotlb_gather)
 {
-	struct io_pgtable_ops *ops = to_smmu_domain(domain)->pgtbl_ops;
-	struct arm_smmu_device *smmu = to_smmu_domain(domain)->smmu;
+	struct arm_smmu_domain *smmu_domain = to_smmu_domain(domain);
+	struct io_pgtable_ops *ops = smmu_domain->pgtbl_ops;
+	struct arm_smmu_device *smmu = smmu_domain->smmu;
+	bool flush_all;
 	size_t ret;
 
 	if (!ops)
 		return 0;
 
+	/*
+	 * Every TLBI is a slow register write. For a buffer of 10 MB in small
+	 * pages they take 100 ms, so flush the whole context instead.
+	 */
+	flush_all = iotlb_gather && !iotlb_gather->queued &&
+		    pgcount >= ARM_SMMU_MAX_TLBI_PAGES;
+
 	arm_smmu_rpm_get(smmu);
+	if (flush_all)
+		iotlb_gather->queued = true;
 	ret = ops->unmap_pages(ops, iova, pgsize, pgcount, iotlb_gather);
+	if (flush_all) {
+		iotlb_gather->queued = false;
+		smmu_domain->flush_ops->tlb_flush_all(smmu_domain);
+	}
 	arm_smmu_rpm_put(smmu);
 
 	return ret;
