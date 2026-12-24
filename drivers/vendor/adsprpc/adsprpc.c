@@ -698,7 +698,7 @@ static void fastrpc_buf_free(struct fastrpc_buf *buf, int cache)
 		VERIFY(err, cid >= ADSP_DOMAIN_ID && cid < NUM_CHANNELS);
 		if (err) {
 			err = -ECHRNG;
-			pr_err("invalid channel 0x%zx set for session\n",
+			pr_err("invalid channel 0x%x set for session\n",
 				cid);
 			goto bail;
 		}
@@ -1034,7 +1034,7 @@ static int fastrpc_mmap_create(struct fastrpc_file *fl, int fd,
 		map->va = (uintptr_t)region_vaddr;
 	} else if (mflags == FASTRPC_DMAHANDLE_NOMAP) {
 		if (map->attr & FASTRPC_ATTR_KEEP_MAP) {
-			pr_err("adsprpc: %s: Invalid attribute 0x%x for fd %d\n",
+			pr_err("adsprpc: %s: Invalid attribute 0x%lx for fd %d\n",
 				__func__, map->attr, fd);
 			err = -EINVAL;
 			goto bail;
@@ -2977,7 +2977,7 @@ static int fastrpc_send_cpuinfo_to_dsp(struct fastrpc_file *fl)
 	VERIFY(err, cid >= ADSP_DOMAIN_ID && cid < NUM_CHANNELS);
 	if (err) {
 		err = -ECHRNG;
-		pr_err("invalid channel 0x%zx set for session\n\n",
+		pr_err("invalid channel 0x%x set for session\n\n",
 			cid);
 		goto bail;
 	}
@@ -3260,7 +3260,7 @@ static int fastrpc_mmap_on_dsp(struct fastrpc_file *fl, uint32_t flags,
 		VERIFY(err, cid >= ADSP_DOMAIN_ID && cid < NUM_CHANNELS);
 		if (err) {
 			err = -ECHRNG;
-			pr_err("invalid channel 0x%zx set for session\n",
+			pr_err("invalid channel 0x%x set for session\n",
 			cid);
 			goto bail;
 		}
@@ -3307,7 +3307,7 @@ static int fastrpc_munmap_on_dsp_rh(struct fastrpc_file *fl, uint64_t phys,
 	VERIFY(err, cid >= ADSP_DOMAIN_ID && cid < NUM_CHANNELS);
 	if (err) {
 		err = -ECHRNG;
-		pr_err("invalid channel 0x%zx set for session\n",
+		pr_err("invalid channel 0x%x set for session\n",
 			cid);
 		goto bail;
 	}
