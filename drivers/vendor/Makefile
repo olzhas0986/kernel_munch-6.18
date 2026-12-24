@@ -5,6 +5,7 @@ obj-$(CONFIG_MUNCH_QSEECOM)			+= qseecom/
 obj-$(CONFIG_QCOM_KGSL)				+= kgsl/
 obj-$(CONFIG_QCOM_SDE_DISPLAY)			+= qcom-sde/
 obj-y						+= input/awinic-haptic/
+obj-$(CONFIG_INPUT_FPC1020)			+= input/fpc1020.o
 obj-$(CONFIG_INPUT_GOODIX_FP_SPI)		+= input/goodix_fp_spi.o
 obj-y						+= input/xiaomi/
 obj-$(CONFIG_TOUCHSCREEN_FOCALTECH_3658U)	+= input/focaltech_3658u/

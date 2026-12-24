@@ -39,6 +39,15 @@ config INPUT_GOODIX_FP_SPI
 
 	  If unsure, say N.
 
+config INPUT_FPC1020
+	tristate "FPC1020 fingerprint sensor"
+	depends on GPIOLIB && REGULATOR
+	help
+	  Some phones have this sensor instead of the one from Goodix. The
+	  driver controls its supply, reset and interrupt lines through the
+	  files in sysfs that the fingerprint HAL expects. The secure world
+	  does the rest.
+
 source "drivers/vendor/input/awinic-haptic/Kconfig"
 
 endif
