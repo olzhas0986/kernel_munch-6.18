@@ -948,6 +948,7 @@ int cam_lrme_hw_submit_req(void *hw_priv, void *hw_submit_args,
 
 	if (lrme_core->req_submit != NULL) {
 		CAM_ERR(CAM_LRME, "req_submit is not NULL");
+		mutex_unlock(&lrme_hw->hw_mutex);
 		return -EBUSY;
 	}
 
