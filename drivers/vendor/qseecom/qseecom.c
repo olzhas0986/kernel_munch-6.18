@@ -2755,6 +2755,9 @@ static int qseecom_load_app(struct qseecom_dev_handle *data, void __user *argp)
 		&qseecom.registered_app_list_head, list){
 			if (entry->app_id == app_id) {
 				if (entry->ref_cnt == U32_MAX) {
+					spin_unlock_irqrestore(
+						&qseecom.registered_app_list_lock,
+						flags);
 					pr_err("App %d (%s) ref_cnt overflow\n",
 						app_id, req.app_name);
 					ret = -EINVAL;
@@ -5005,6 +5008,9 @@ int qseecom_start_app(struct qseecom_handle **handle,
 				&qseecom.registered_app_list_head, list){
 			if (entry->app_id == app_id) {
 				if (entry->ref_cnt == U32_MAX) {
+					spin_unlock_irqrestore(
+						&qseecom.registered_app_list_lock,
+						flags);
 					pr_err("App %d (%s) ref_cnt overflow\n",
 						app_id, app_ireq.app_name);
 					ret = -EINVAL;
@@ -5941,6 +5947,9 @@ static int qseecom_query_app_loaded(struct qseecom_dev_handle *data,
 			if (entry->app_id == app_id) {
 				app_arch = entry->app_arch;
 				if (entry->ref_cnt == U32_MAX) {
+					spin_unlock_irqrestore(
+						&qseecom.registered_app_list_lock,
+						flags);
 					pr_err("App %d (%s) ref_cnt overflow\n",
 						app_id, req.app_name);
 					ret = -EINVAL;
