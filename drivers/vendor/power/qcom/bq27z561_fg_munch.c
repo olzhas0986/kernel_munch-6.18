@@ -3061,6 +3061,10 @@ static void bq_fg_remove(struct i2c_client *client)
 
 static void bq_fg_shutdown(struct i2c_client *client)
 {
+	struct bq_fg_chip *bq = i2c_get_clientdata(client);
+
+	/* the I2C controller refuses transfers after its own shutdown */
+	cancel_delayed_work_sync(&bq->monitor_work);
 	bq_dbg(PR_OEM, "bq fuel gauge driver shutdown!\n");
 }
 
