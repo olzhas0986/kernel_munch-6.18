@@ -388,6 +388,7 @@ int cam_res_mgr_gpio_request(struct device *dev, uint gpio,
 		if (rc) {
 			CAM_ERR(CAM_RES, "gpio %d:%s request fails",
 				gpio, label);
+			mutex_unlock(&cam_res->gpio_res_lock);
 			return rc;
 		}
 	}
