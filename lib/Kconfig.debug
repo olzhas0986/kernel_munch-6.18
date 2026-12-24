@@ -387,6 +387,18 @@ config DEBUG_INFO_BTF
 	  Turning this on requires pahole v1.22 or later, which will convert
 	  DWARF type info into equivalent deduplicated BTF type info.
 
+config DEBUG_INFO_BTF_NO_DRIVERS
+	bool "Leave the drivers out of the BTF type information"
+	depends on DEBUG_INFO_BTF && !HID_BPF
+	help
+	  Skip everything below drivers/ in the BTF of vmlinux. BPF programs
+	  that look at the core kernel, the memory management, the file
+	  systems and the network do not notice, while a kernel with many
+	  drivers gets several megabytes smaller.
+
+	  Say N if BPF programs trace drivers or walk the list of wakeup
+	  sources: the functions for that live below drivers/ and go too.
+
 config PAHOLE_HAS_BTF_TAG
 	def_bool PAHOLE_VERSION >= 123
 	depends on CC_IS_CLANG

@@ -1267,7 +1267,7 @@ static const struct file_operations wakeup_sources_stats_fops = {
 	.release = seq_release_private,
 };
 
-#ifdef CONFIG_BPF_SYSCALL
+#if defined(CONFIG_BPF_SYSCALL) && !defined(CONFIG_DEBUG_INFO_BTF_NO_DRIVERS)
 #include <linux/btf.h>
 
 __bpf_kfunc_start_defs();
@@ -1330,7 +1330,7 @@ static void __init wakeup_sources_bpf_init(void)
 }
 #else
 static inline void wakeup_sources_bpf_init(void) {}
-#endif /* CONFIG_BPF_SYSCALL */
+#endif /* CONFIG_BPF_SYSCALL && !CONFIG_DEBUG_INFO_BTF_NO_DRIVERS */
 
 static int __init wakeup_sources_init(void)
 {

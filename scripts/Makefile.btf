@@ -22,6 +22,8 @@ endif
 
 pahole-flags-$(CONFIG_PAHOLE_HAS_LANG_EXCLUDE)		+= --lang_exclude=rust
 
+pahole-flags-$(CONFIG_DEBUG_INFO_BTF_NO_DRIVERS)	+= --cu_exclude=$(if $(building_out_of_srctree),$(srctree)/)drivers/
+
 export PAHOLE_FLAGS := $(pahole-flags-y)
 
 resolve-btfids-flags-y :=
