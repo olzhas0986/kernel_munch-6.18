@@ -1623,6 +1623,13 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 		goto out_variant_clear;
 
 	ufs_qcom_set_caps(hba);
+
+	/*
+	 * Let the link sleep after 1 ms without a request, as msm-4.19 does. With
+	 * the 150 ms of the core a few small reads per second keep it up all the time.
+	 */
+	hba->ahit = FIELD_PREP(UFSHCI_AHIBERN8_TIMER_MASK, 1) |
+		    FIELD_PREP(UFSHCI_AHIBERN8_SCALE_MASK, 3);
 	ufs_qcom_advertise_quirks(hba);
 	ufs_qcom_set_host_params(hba);
 	ufs_qcom_set_phy_gear(host);
