@@ -4354,6 +4354,10 @@ static int cam_isp_context_dump_active_request(void *data, unsigned long iova,
 
 static int cam_isp_context_debug_register(void)
 {
+	/* one switch for all contexts */
+	if (isp_ctx_debug.dentry)
+		return 0;
+
 	isp_ctx_debug.dentry = debugfs_create_dir("camera_isp_ctx",
 		NULL);
 
