@@ -284,6 +284,7 @@ struct bq_fg_chip {
 	int time_spent_in_lt;
 	int time_spent_in_ht;
 	int time_spent_in_ot;
+	unsigned long lifetime_next;
 
 	int cell_ov_check;
 	/*add fuelgauge index*/
@@ -2457,7 +2458,11 @@ static void fg_update_status(struct bq_fg_chip *bq)
 	bq->batt_rm = fg_read_rm(bq);
 	bq->batt_fcc = fg_read_fcc(bq);
 	bq->raw_soc = fg_get_raw_soc(bq);
-	fg_get_lifetime_data(bq);
+	/* 72 transfers for numbers that change slowly */
+	if (!bq->lifetime_next || time_after(jiffies, bq->lifetime_next)) {
+		fg_get_lifetime_data(bq);
+		bq->lifetime_next = jiffies + 3600 * HZ;
+	}
 	bq->soh = fg_read_soh(bq);
 	bq->charging_current = fg_read_charging_current(bq);
 	bq->charging_voltage = fg_read_charging_voltage(bq);
