@@ -2574,6 +2574,7 @@ static int handle_multi_stream_buffers(struct msm_vidc_inst *inst,
 		u32 dev_addr)
 {
 	struct internal_buf *binfo;
+	struct internal_buf *retired = NULL;
 	struct msm_smem *smem;
 	bool found = false;
 
@@ -2588,11 +2589,21 @@ static int handle_multi_stream_buffers(struct msm_vidc_inst *inst,
 				break;
 			}
 			binfo->buffer_ownership = DRIVER;
+			if (binfo->mark_remove) {
+				/* belongs to the old resolution, see mark_remove */
+				list_del(&binfo->list);
+				retired = binfo;
+			}
 			found = true;
 			break;
 		}
 	}
 	mutex_unlock(&inst->outputbufs.lock);
+
+	if (retired) {
+		msm_comm_smem_free(inst, &retired->smem);
+		kfree(retired);
+	}
 
 	if (!found) {
 		s_vpr_e(inst->sid,
@@ -4403,6 +4414,7 @@ int msm_vidc_comm_cmd(void *instance, union msm_v4l2_cmd *cmd)
 			if (IS_ENABLED(CONFIG_MUNCH_SECURE_PLAYBACK) && (smem_flags & SMEM_SECURE))
 				break;
 			list_del(&binfo->list);
+			msm_comm_smem_free(inst, &binfo->smem);
 			kfree(binfo);
 			break;
 		}
@@ -5152,6 +5164,11 @@ int msm_comm_release_dpb_only_buffers(struct msm_vidc_inst *inst,
 	if (list_empty(&inst->outputbufs.list)) {
 		s_vpr_h(inst->sid, "%s: No OUTPUT buffers allocated\n",
 			__func__);
+		if (inst->dpb_extra_binfo) {
+			msm_comm_smem_free(inst, &inst->dpb_extra_binfo->smem);
+			kfree(inst->dpb_extra_binfo);
+			inst->dpb_extra_binfo = NULL;
+		}
 		mutex_unlock(&inst->outputbufs.lock);
 		return 0;
 	}
@@ -5469,7 +5486,12 @@ int msm_comm_set_dpb_only_buffers(struct msm_vidc_inst *inst)
 		return -EINVAL;
 	}
 
-	if (get_v4l2_codec(inst) == V4L2_PIX_FMT_VP9)
+	/*
+	 * Only during a VP9 reconfig may the firmware still use the old DPB
+	 * buffers. They are freed when it returns them. At any other start
+	 * the old set can be released at once.
+	 */
+	if (get_v4l2_codec(inst) == V4L2_PIX_FMT_VP9 && inst->in_reconfig)
 		force_release = false;
 
 	if (msm_comm_release_dpb_only_buffers(inst, force_release))
