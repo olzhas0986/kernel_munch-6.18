@@ -4579,6 +4579,23 @@ static int qmp_pcie_exit(struct phy *phy)
 	return 0;
 }
 
+/**
+ * qmp_pcie_phy_vote_supplies() - drop or renew the votes for the supplies
+ * @phy: an initialized PHY
+ * @vote: whether the supplies are voted for
+ *
+ * While another processor of the SoC has the link, that one votes for the
+ * supplies, and the PHY keeps its settings.
+ */
+int qmp_pcie_phy_vote_supplies(struct phy *phy, bool vote)
+{
+	struct qmp_pcie *qmp = phy_get_drvdata(phy);
+
+	return vote ? regulator_bulk_enable(qmp->cfg->num_vregs, qmp->vregs) :
+		      regulator_bulk_disable(qmp->cfg->num_vregs, qmp->vregs);
+}
+EXPORT_SYMBOL_GPL(qmp_pcie_phy_vote_supplies);
+
 static int qmp_pcie_power_on(struct phy *phy)
 {
 	struct qmp_pcie *qmp = phy_get_drvdata(phy);

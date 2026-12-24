@@ -2440,6 +2440,15 @@ static int qcom_pcie_drv_get_phy_clks(struct qcom_pcie *pcie, struct qcom_pcie_p
 	return 0;
 }
 
+static void qcom_pcie_drv_set_cx(struct qcom_pcie *pcie, unsigned int level)
+{
+	int ret = dev_pm_genpd_set_performance_state(pcie->pci->dev, level);
+
+	if (ret)
+		dev_err(pcie->pci->dev, "failed to set the CX level: %d\n", ret);
+}
+
+/* As msm-4.19: who has the link votes for the voltage and the supplies. */
 static void qcom_pcie_drv_release(struct qcom_pcie *pcie, struct qcom_pcie_port *port)
 {
 	struct qcom_pcie_resources_2_7_0 *res = &pcie->res.v2_7_0;
@@ -2454,6 +2463,9 @@ static void qcom_pcie_drv_release(struct qcom_pcie *pcie, struct qcom_pcie_port 
 
 	icc_disable(pcie->icc_mem);
 	icc_disable(pcie->icc_cpu);
+	qcom_pcie_drv_set_cx(pcie, 0);
+	qmp_pcie_phy_vote_supplies(port->phy, false);
+	regulator_bulk_disable(ARRAY_SIZE(res->supplies), res->supplies);
 }
 
 static int qcom_pcie_drv_reclaim(struct qcom_pcie *pcie, struct qcom_pcie_port *port)
@@ -2462,7 +2474,13 @@ static int qcom_pcie_drv_reclaim(struct qcom_pcie *pcie, struct qcom_pcie_port *
 	int i, ret;
 
 	/* Go on after an error, the counts must match those of the release. */
-	ret = icc_enable(pcie->icc_cpu);
+	ret = regulator_bulk_enable(ARRAY_SIZE(res->supplies), res->supplies);
+	ret = qmp_pcie_phy_vote_supplies(port->phy, true) ?: ret;
+
+	/* For the reference clock of the PHYs at 100 MHz */
+	qcom_pcie_drv_set_cx(pcie, RPMH_REGULATOR_LEVEL_SVS);
+
+	ret = icc_enable(pcie->icc_cpu) ?: ret;
 	ret = icc_enable(pcie->icc_mem) ?: ret;
 
 	for (i = 0; i < res->num_clks; i++)
