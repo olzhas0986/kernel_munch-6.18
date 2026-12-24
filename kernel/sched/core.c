@@ -7547,6 +7547,29 @@ DEFINE_LOCK_GUARD_1(blocked_on_lock, struct blocked_on_lock,
     lock_blocked_on_lock(_T->lock),
     unlock_blocked_on_lock(_T->lock))
 
+static struct task_struct *proxy_deadlock_task;
+
+static void proxy_deadlock_show(struct irq_work *work)
+{
+	struct task_struct *p = proxy_deadlock_task;
+
+	pr_err("%s:%d waits for a lock that it holds itself\n",
+	       p->comm, task_pid_nr(p));
+	show_stack(p, NULL, KERN_ERR);
+	put_task_struct(p);
+	smp_store_release(&proxy_deadlock_task, NULL);
+}
+static DEFINE_IRQ_WORK(proxy_deadlock_work, proxy_deadlock_show);
+
+/* Called with the rq lock held, so the printing is left to an interrupt */
+static void proxy_report_deadlock(struct task_struct *p)
+{
+	if (cmpxchg(&proxy_deadlock_task, NULL, p))
+		return;
+
+	get_task_struct(p);
+	irq_work_queue(&proxy_deadlock_work);
+}
 
 /*
  * Find runnable lock owner to proxy for mutex blocked donor
@@ -7726,28 +7749,22 @@ find_proxy_task(struct rq *rq, struct task_struct *donor, struct rq_flags *rf)
 
 		if (owner == p) {
 			/*
-			 * It's possible we interleave with mutex_unlock like:
+			 * @p waits for a lock that it holds itself. This is
+			 * not a race with an unlock: a waker marks @p as
+			 * PROXY_WAKING before it hands the lock over, both
+			 * under the wait_lock that we hold here.
 			 *
-			 *				lock(&rq->lock);
-			 *				  find_proxy_task()
-			 * mutex_unlock()
-			 *   lock(&wait_lock);
-			 *   donor(owner) = current->blocked_donor;
-			 *   unlock(&wait_lock);
-			 *
-			 *   wake_up_q();
-			 *     ...
-			 *       ttwu_runnable()
-			 *         __task_rq_lock()
-			 *				  lock(&wait_lock);
-			 *				  owner == p
-			 *
-			 * Which leaves us to finish the ttwu_runnable() and make it go.
-			 *
-			 * So schedule rq->idle so that ttwu_runnable() can get the rq
-			 * lock and mark owner as running.
+			 * Nobody is ever going to wake @p up. If it stayed on
+			 * the rq, it would be picked again and again without
+			 * using any time, and no other fair task would run on
+			 * this CPU. So let it sleep, as it would do without
+			 * proxy execution. But never deactivate rq->curr in
+			 * place, switch to rq->idle first.
 			 */
-			return proxy_resched_idle(rq);
+			if (curr_in_chain)
+				return proxy_resched_idle(rq);
+			proxy_report_deadlock(p);
+			goto deactivate;
 		}
 
 		/*
