@@ -1578,7 +1578,7 @@ static int rpmh_regulator_probe(struct platform_device *pdev)
 	const struct rpmh_vreg_init_data *vreg_data;
 	struct rpmh_vreg *vreg;
 	const char *pmic_id;
-	int ret;
+	int pass, ret;
 
 	vreg_data = of_device_get_match_data(dev);
 	if (!vreg_data)
@@ -1590,15 +1590,24 @@ static int rpmh_regulator_probe(struct platform_device *pdev)
 		return ret;
 	}
 
-	for_each_available_child_of_node_scoped(dev->of_node, node) {
-		vreg = devm_kzalloc(dev, sizeof(*vreg), GFP_KERNEL);
-		if (!vreg)
-			return -ENOMEM;
+	/*
+	 * An LDO that is on from the start needs its parent, which may be in the
+	 * same PMIC. The order of the nodes depends on who applied the overlay.
+	 */
+	for (pass = 0; pass < 2; pass++) {
+		for_each_available_child_of_node_scoped(dev->of_node, node) {
+			if (of_node_name_prefix(node, "ldo") != pass)
+				continue;
 
-		ret = rpmh_regulator_init_vreg(vreg, dev, node, pmic_id,
-						vreg_data);
-		if (ret < 0)
-			return ret;
+			vreg = devm_kzalloc(dev, sizeof(*vreg), GFP_KERNEL);
+			if (!vreg)
+				return -ENOMEM;
+
+			ret = rpmh_regulator_init_vreg(vreg, dev, node, pmic_id,
+						       vreg_data);
+			if (ret < 0)
+				return ret;
+		}
 	}
 
 	return 0;
