@@ -6822,6 +6822,7 @@ int voc_set_device_config(uint32_t session_id, uint8_t path_dir,
 		       VSS_CHANNEL_MAPPING_SIZE);
 		break;
 	default:
+		mutex_unlock(&v->lock);
 		pr_err("%s: Invalid path_dir %d\n", __func__, path_dir);
 		return -EINVAL;
 	}

@@ -10931,7 +10931,7 @@ static int afe_get_cal_fb_spkr_prot(int32_t cal_type, size_t data_size,
 				pr_debug(
 				"%s: AFE API version is not supported!\n",
 				__func__);
-				goto done;
+				goto unlock;
 			}
 			if (!afe_spv4_get_calib_data(&spv4_calib_resp)) {
 				if (spv4_calib_resp.res_cfg.th_vi_ca_state ==
@@ -10982,6 +10982,7 @@ static int afe_get_cal_fb_spkr_prot(int32_t cal_type, size_t data_size,
 		cal_data->cal_info.r0[SP_V2_SPKR_2] = -1;
 	}
 	this_afe.initial_cal = 0;
+unlock:
 	mutex_unlock(&this_afe.cal_data[AFE_FB_SPKR_PROT_CAL]->lock);
 	__pm_relax(wl.ws);
 done:

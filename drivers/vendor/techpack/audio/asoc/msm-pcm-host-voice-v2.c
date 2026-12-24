@@ -664,6 +664,7 @@ static void hpcm_copy_playback_data_from_queue(struct dai_data *dai_data,
 		list_del(&buf_node->list);
 		*len = buf_node->frame.len;
 		if (*len > HPCM_MAX_VOC_PKT_SIZE) {
+			spin_unlock_irqrestore(&dai_data->dsp_lock, dsp_flags);
 			pr_err("%s: Playback data len %d overflow\n",
 					__func__, *len);
 			return;
