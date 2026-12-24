@@ -466,6 +466,17 @@ static int gf_open(struct inode *inode, struct file *filp)
 		goto err_unlock;
 	}
 
+	/*
+	 * The FPC sensor of other phones is on the same pin, so take it only now.
+	 * Hold the sensor in reset until the HAL issues GF_IOC_RESET.
+	 */
+	gf_dev->reset_gpiod = gpiod_get(gf_dev->dev, "reset", GPIOD_OUT_HIGH);
+	if (IS_ERR(gf_dev->reset_gpiod)) {
+		rc = PTR_ERR(gf_dev->reset_gpiod);
+		dev_err(gf_dev->dev, "failed to get reset GPIO: %d\n", rc);
+		goto err_unlock;
+	}
+
 	rc = regulator_set_load(gf_dev->vdd, GF_VREG_LOAD_UA);
 	if (rc < 0)
 		dev_warn(gf_dev->dev, "failed to set vdd load: %d\n", rc);
@@ -473,11 +484,8 @@ static int gf_open(struct inode *inode, struct file *filp)
 	rc = regulator_enable(gf_dev->vdd);
 	if (rc) {
 		dev_err(gf_dev->dev, "failed to enable vdd: %d\n", rc);
-		goto err_unlock;
+		goto err_gpio;
 	}
-
-	/* Hold the sensor in reset until the HAL issues GF_IOC_RESET */
-	gpiod_set_value_cansleep(gf_dev->reset_gpiod, 1);
 
 	rc = request_threaded_irq(gf_dev->irq, NULL, gf_irq,
 				  IRQF_TRIGGER_RISING | IRQF_ONESHOT,
@@ -503,6 +511,8 @@ static int gf_open(struct inode *inode, struct file *filp)
 
 err_vdd:
 	regulator_disable(gf_dev->vdd);
+err_gpio:
+	gpiod_put(gf_dev->reset_gpiod);
 err_unlock:
 	mutex_unlock(&gf_dev->lock);
 	return rc;
@@ -522,6 +532,7 @@ static int gf_release(struct inode *inode, struct file *filp)
 
 	gf_dev->device_available = false;
 	regulator_disable(gf_dev->vdd);
+	gpiod_put(gf_dev->reset_gpiod);
 	gf_dev->opened = false;
 
 	mutex_unlock(&gf_dev->lock);
@@ -551,16 +562,6 @@ static int gf_probe(struct platform_device *pdev)
 	gf_dev->dev = dev;
 	platform_set_drvdata(pdev, gf_dev);
 	mutex_init(&gf_dev->lock);
-
-	gf_dev->reset_gpiod = devm_gpiod_get(dev, "reset", GPIOD_ASIS);
-	if (IS_ERR(gf_dev->reset_gpiod))
-		return dev_err_probe(dev, PTR_ERR(gf_dev->reset_gpiod),
-				     "failed to get reset GPIO\n");
-
-	rc = gpiod_direction_output(gf_dev->reset_gpiod, 1);
-	if (rc)
-		return dev_err_probe(dev, rc,
-				     "failed to configure reset GPIO\n");
 
 	gf_dev->irq = platform_get_irq(pdev, 0);
 	if (gf_dev->irq < 0)
