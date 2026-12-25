@@ -50,4 +50,20 @@ static inline void qca618_napi_del(struct napi_struct *n)
 /* GRO_DROP is gone since 5.12; napi_gro_receive() never returns it */
 #define GRO_DROP			((gro_result_t)0x7f)
 
+/*
+ * Since 5.4 GRO collects finished packets in a list and passes them on when it
+ * has eight, or when the NAPI poll ends. The RX threads of this driver have no
+ * poll: pass the packets on at once, as on 4.19.
+ */
+static inline gro_result_t qca618_napi_gro_receive(struct napi_struct *n,
+						   struct sk_buff *skb)
+{
+	gro_result_t ret = napi_gro_receive(n, skb);
+
+	gro_normal_list(&n->gro);
+	return ret;
+}
+#define napi_gro_receive(n, skb)	qca618_napi_gro_receive(n, skb)
+#define napi_gro_flush(n, old)		gro_flush_normal(&(n)->gro, old)
+
 #endif
