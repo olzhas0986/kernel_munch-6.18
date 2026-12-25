@@ -28,13 +28,26 @@ static struct schedtune *css_st(struct cgroup_subsys_state *css)
 
 unsigned int schedtune_util_min(struct task_struct *p)
 {
-	unsigned int boost;
+	unsigned int boost, small;
 
 	rcu_read_lock();
 	boost = READ_ONCE(css_st(task_css(p, schedtune_cgrp_id))->boost);
 	rcu_read_unlock();
+	if (!boost)
+		return 0;
 
-	return boost * SCHED_CAPACITY_SCALE / 100;
+	boost = boost * SCHED_CAPACITY_SCALE / 100;
+
+	/*
+	 * The older kernels look for a CPU for a boosted task among the big ones
+	 * first, however small the boost is. So count with a bit more than what
+	 * a small CPU can do. CPU 0 is a small one.
+	 */
+	small = arch_scale_cpu_capacity(0);
+	if (small < SCHED_CAPACITY_SCALE)
+		boost = max(boost, small + 1);
+
+	return boost;
 }
 
 static s64 boost_read(struct cgroup_subsys_state *css, struct cftype *cft)
