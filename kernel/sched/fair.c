@@ -8676,8 +8676,12 @@ static int find_energy_efficient_cpu(struct task_struct *p, int prev_cpu, int sy
 	if (!pd)
 		goto unlock;
 
+	/*
+	 * Two tasks: in a row of binder calls the thread that has answered the
+	 * last one is preempted by its caller and still has to go to sleep.
+	 */
 	cpu = smp_processor_id();
-	if (sync && cpu_rq(cpu)->nr_running == 1 &&
+	if (sync && cpu_rq(cpu)->nr_running <= 2 &&
 	    cpumask_test_cpu(cpu, p->cpus_ptr) &&
 	    task_fits_cpu(p, cpu)) {
 		rcu_read_unlock();
