@@ -726,6 +726,14 @@ struct dma_heap *dma_heap_add(const struct dma_heap_export_info *exp_info)
 		goto err2;
 	}
 
+	/*
+	 * The codecs of the vendor come from a 4.19 kernel without heap devices
+	 * and cannot tell Android which heap to use. Android does not fall back
+	 * to ION when it finds a system heap, and no decoder gets its buffers.
+	 * ueventd starts later: without events it does not create the nodes.
+	 */
+	dev_set_uevent_suppress(heap->heap_dev, true);
+
 	/* Make sure it doesn't disappear on us */
 	heap->heap_dev = get_device(heap->heap_dev);
 
