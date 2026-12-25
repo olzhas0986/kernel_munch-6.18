@@ -4413,7 +4413,9 @@ int msm_vidc_comm_cmd(void *instance, union msm_v4l2_cmd *cmd)
 			 */
 			if (IS_ENABLED(CONFIG_MUNCH_SECURE_PLAYBACK) && (smem_flags & SMEM_SECURE))
 				break;
+			mutex_lock(&inst->eosbufs.lock);
 			list_del(&binfo->list);
+			mutex_unlock(&inst->eosbufs.lock);
 			msm_comm_smem_free(inst, &binfo->smem);
 			kfree(binfo);
 			break;
