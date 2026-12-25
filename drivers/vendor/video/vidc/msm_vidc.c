@@ -450,6 +450,7 @@ int msm_vidc_dqbuf(void *instance, struct v4l2_buffer *b)
 	int rc = 0;
 	unsigned int i = 0;
 	struct buf_queue *q = NULL;
+	struct vb2_buffer *vb;
 
 	if (!inst || !b || !valid_v4l2_buffer(b, inst)) {
 		d_vpr_e("%s: invalid params, %pK %pK\n",
@@ -466,6 +467,16 @@ int msm_vidc_dqbuf(void *instance, struct v4l2_buffer *b)
 
 	mutex_lock(&q->lock);
 	rc = vb2_dqbuf(&q->vb2_bufq, b, true);
+	if (!rc) {
+		/*
+		 * The flag of an unfinished picture has the number of
+		 * V4L2_BUF_FLAG_IN_REQUEST, and videobuf2 clears it.
+		 */
+		vb = vb2_get_buffer(&q->vb2_bufq, b->index);
+		if (vb)
+			b->flags |= to_vb2_v4l2_buffer(vb)->flags &
+				    V4L2_BUF_FLAG_END_OF_SUBFRAME;
+	}
 	mutex_unlock(&q->lock);
 	if (rc == -EAGAIN) {
 		return rc;
