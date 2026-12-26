@@ -776,7 +776,7 @@ static int pdphy_request_irq(struct usb_pdphy *pdphy,
 	*irq_num = of_irq_get_byname(node, irq_name);
 	if (*irq_num < 0) {
 		dev_err(pdphy->dev, "Unable to get %s irq\n", irq_name);
-		ret = -ENXIO;
+		return -ENXIO;
 	}
 
 	irq_set_status_flags(*irq_num, IRQ_NOAUTOEN);
@@ -785,7 +785,7 @@ static int pdphy_request_irq(struct usb_pdphy *pdphy,
 	if (ret < 0) {
 		dev_err(pdphy->dev, "Unable to request %s irq: %d\n",
 				irq_name, ret);
-		ret = -ENXIO;
+		return -ENXIO;
 	}
 
 	return 0;
