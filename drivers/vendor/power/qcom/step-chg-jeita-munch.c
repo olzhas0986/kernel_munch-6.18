@@ -1070,7 +1070,7 @@ set_jeita_fv:
 	if (rc < 0) {
 		pr_err("Get samrt batt failed, rc = %d\n", rc);	
 	}
-	vote(chip->fv_votable, JEITA_VOTER, fv_uv ? true : false, fv_uv - pval.intval);
+	vote(chip->fv_votable, JEITA_VOTER, fv_uv ? true : false, fv_uv - pval.intval * 1000);
 
 update_time:
 	chip->jeita_last_update_time = ktime_get();

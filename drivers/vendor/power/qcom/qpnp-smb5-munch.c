@@ -3414,15 +3414,24 @@ static int smb5_batt_set_prop(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_NIGHT_CHARGING:
 		chg->night_chg_flag = val->intval;
 		break;
-	case POWER_SUPPLY_PROP_SMART_BATT:
+	case POWER_SUPPLY_PROP_SMART_BATT: {
+		struct smb5 *chip = container_of(chg, struct smb5, chg);
+
 		chg->diff_fv_val = val->intval;
-		chg->non_fcc_batt_profile_fv_uv -= (chg->diff_fv_val * 1000);
-		chg->batt_profile_fv_uv -= (chg->diff_fv_val * 1000);
+		if (chip->dt.non_fcc_batt_profile_fv_uv > 0)
+			chg->non_fcc_batt_profile_fv_uv =
+				chip->dt.non_fcc_batt_profile_fv_uv -
+				chg->diff_fv_val * 1000;
+		if (chip->dt.batt_profile_fv_uv > 0)
+			chg->batt_profile_fv_uv =
+				chip->dt.batt_profile_fv_uv -
+				chg->diff_fv_val * 1000;
 		pr_err("smart_batt has been set with: %d,chg->non_fcc_batt_profile_fv_uv:%d,chg->batt_profile_fv_uv:%d\n",
 					chg->diff_fv_val,chg->non_fcc_batt_profile_fv_uv,chg->batt_profile_fv_uv);
 		vote(chg->fv_votable,BATT_PROFILE_VOTER, chg->batt_profile_fv_uv > 0,
 				chg->batt_profile_fv_uv);
 		break;
+	}
 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
 		if(val->intval > 0)
 			rc = vote_override(chg->fcc_votable,TEST_VOTER,true,val->intval);
