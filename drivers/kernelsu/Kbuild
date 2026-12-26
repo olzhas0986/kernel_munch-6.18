@@ -84,7 +84,7 @@ KSU_KERNEL_DIR := $(srcroot)
 endif
 endif
 ifndef KSU_KERNEL_DIR
-ifeq ($(filter /%,$(src)),)
+ifeq ($(wildcard $(src)/Kbuild),)
 KSU_KERNEL_DIR := $(srctree)/$(src)
 else
 KSU_KERNEL_DIR := $(src)
