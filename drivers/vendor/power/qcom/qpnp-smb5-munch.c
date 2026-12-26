@@ -3495,6 +3495,35 @@ static const struct power_supply_desc batt_psy_desc = {
 	.property_is_writeable = smb5_batt_prop_is_writeable,
 };
 
+static ssize_t bypass_charging_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct smb_charger *chg = power_supply_get_drvdata(to_power_supply(dev));
+
+	return sysfs_emit(buf, "%d\n", READ_ONCE(chg->bypass_active));
+}
+
+static ssize_t bypass_charging_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct smb_charger *chg = power_supply_get_drvdata(to_power_supply(dev));
+	bool enable;
+	int rc;
+
+	rc = kstrtobool(buf, &enable);
+	if (rc)
+		return rc;
+	rc = smblib_set_bypass(chg, enable);
+	return rc < 0 ? rc : count;
+}
+static DEVICE_ATTR_RW(bypass_charging);
+
+static struct attribute *smb5_batt_attrs[] = {
+	&dev_attr_bypass_charging.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(smb5_batt);
+
 static int smb5_init_batt_psy(struct smb5 *chip)
 {
 	struct power_supply_config batt_cfg = {};
@@ -3503,6 +3532,7 @@ static int smb5_init_batt_psy(struct smb5 *chip)
 
 	batt_cfg.drv_data = chg;
 	batt_cfg.fwnode = of_fwnode_handle(chg->dev->of_node);
+	batt_cfg.attr_grp = smb5_batt_groups;
 	chg->batt_psy = devm_power_supply_register(chg->dev,
 					   &batt_psy_desc,
 					   &batt_cfg);
@@ -5355,6 +5385,9 @@ static void smb5_shutdown(struct platform_device *pdev)
 {
 	struct smb5 *chip = platform_get_drvdata(pdev);
 	struct smb_charger *chg = &chip->chg;
+
+	/* the register would keep the charging off in the off state */
+	smblib_set_bypass(chg, false);
 
 	/* disable all interrupts */
 	smb5_disable_interrupts(chg);

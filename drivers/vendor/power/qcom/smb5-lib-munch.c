@@ -2446,8 +2446,9 @@ int smblib_get_prop_input_suspend(struct smb_charger *chg,
 int smblib_get_prop_battery_input_suspend(struct smb_charger *chg,
 				  union power_supply_propval *val)
 {
-	val->intval
-		= (get_client_vote(chg->fcc_votable, USER_VOTER) == 0);
+	/* The managers of the charge pumps keep them off while this reads 1 */
+	val->intval = READ_ONCE(chg->bypass_active) ||
+		(get_client_vote(chg->fcc_votable, USER_VOTER) == 0);
 	return 0;
 }
 
@@ -2752,6 +2753,11 @@ int smblib_get_prop_batt_status(struct smb_charger *chg,
 	if (!usb_online && !dc_online) {
 		val->intval = POWER_SUPPLY_STATUS_DISCHARGING;
 		return rc;
+	}
+
+	if (READ_ONCE(chg->bypass_active)) {
+		val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
+		return 0;
 	}
 
 	rc = smblib_get_prop_batt_health(chg, &pval);
@@ -3238,6 +3244,87 @@ int smblib_set_prop_battery_input_suspend(struct smb_charger *chg,
 
 	power_supply_changed(chg->batt_psy);
 	return rc;
+}
+
+#define BYPASS_MIN_SOC		15	/* percent */
+#define BYPASS_MAX_TEMP		480	/* 0.1 degree Celsius */
+#define BYPASS_CHECK_MS		30000
+
+static bool smblib_bypass_allowed(struct smb_charger *chg)
+{
+	union power_supply_propval soc = {0, }, temp = {0, };
+
+	if (smblib_get_prop_batt_capacity(chg, &soc) < 0 ||
+	    smblib_get_prop_from_bms(chg, POWER_SUPPLY_PROP_TEMP, &temp) < 0)
+		return false;
+
+	return soc.intval > BYPASS_MIN_SOC && temp.intval <= BYPASS_MAX_TEMP;
+}
+
+/*
+ * Bypass charging: the charger powers the phone, the battery is not charged.
+ * Only the charging is disabled, the input stays on. The charge pumps feed the
+ * battery directly, their managers stop them because battery_input_suspend
+ * reads 1.
+ */
+int smblib_set_bypass(struct smb_charger *chg, bool enable)
+{
+	union power_supply_propval present = {0, };
+	int rc = 0;
+
+	mutex_lock(&chg->bypass_lock);
+	if (chg->bypass_active == enable)
+		goto unlock;
+
+	if (enable) {
+		rc = smblib_get_prop_usb_present(chg, &present);
+		if (rc < 0)
+			goto unlock;
+		if (!present.intval) {
+			rc = -ENODEV;
+			goto unlock;
+		}
+		if (!smblib_bypass_allowed(chg)) {
+			rc = -EPERM;
+			goto unlock;
+		}
+	}
+
+	rc = vote(chg->chg_disable_votable, BYPASS_VOTER, enable, 0);
+	if (rc < 0) {
+		smblib_err(chg, "Couldn't %s bypass charging rc=%d\n",
+			enable ? "enable" : "disable", rc);
+		if (enable)
+			vote(chg->chg_disable_votable, BYPASS_VOTER, false, 0);
+		goto unlock;
+	}
+	WRITE_ONCE(chg->bypass_active, enable);
+	if (enable)
+		schedule_delayed_work(&chg->bypass_work,
+				msecs_to_jiffies(BYPASS_CHECK_MS));
+	else
+		cancel_delayed_work(&chg->bypass_work);
+	pr_info("bypass charging %s\n", enable ? "on" : "off");
+	power_supply_changed(chg->batt_psy);
+unlock:
+	mutex_unlock(&chg->bypass_lock);
+	return rc;
+}
+
+/* The battery still drains when the phone needs more than the charger gives */
+static void smblib_bypass_work(struct work_struct *work)
+{
+	struct smb_charger *chg = container_of(work, struct smb_charger,
+						bypass_work.work);
+
+	if (!READ_ONCE(chg->bypass_active))
+		return;
+
+	if (smblib_bypass_allowed(chg))
+		schedule_delayed_work(&chg->bypass_work,
+				msecs_to_jiffies(BYPASS_CHECK_MS));
+	else
+		smblib_set_bypass(chg, false);
 }
 
 int smblib_set_prop_batt_capacity(struct smb_charger *chg,
@@ -3769,8 +3856,9 @@ int smblib_night_charging_func(struct smb_charger *chg,
 
 	rc = smblib_get_prop_batt_capacity(chg, &pval);
 	capacity = pval.intval;
-	rc = smblib_get_prop_battery_input_suspend(chg, &pval);
-	battery_input_suspend = pval.intval;
+	/* only the vote of this function, not the bypass charging */
+	battery_input_suspend =
+		(get_client_vote(chg->fcc_votable, USER_VOTER) == 0);
 	if (chg->night_chg_flag) {
 		pr_info("nchg_func:capacity:%d, battery_input_suspend:%d.\n",
 				capacity, battery_input_suspend);
@@ -9915,6 +10003,10 @@ static void typec_src_removal(struct smb_charger *chg)
 	cancel_delayed_work_sync(&chg->raise_qc3_vbus_work);
 	cancel_delayed_work_sync(&chg->check_init_boot);
 
+	/* A charger plugged in later has to charge the battery again */
+	if (!chg->fake_plug_out)
+		smblib_set_bypass(chg, false);
+
 	/* reset input current limit voters */
 	vote(chg->usb_icl_votable, SW_ICL_MAX_VOTER, true,
 			is_flash_active(chg) ? SDP_CURRENT_UA : SDP_100_MA);
@@ -12616,6 +12708,7 @@ int smblib_init(struct smb_charger *chg)
 	mutex_init(&chg->irq_status_lock);
 	mutex_init(&chg->dcin_aicl_lock);
 	mutex_init(&chg->dpdm_lock);
+	mutex_init(&chg->bypass_lock);
 	spin_lock_init(&chg->typec_pr_lock);
 	INIT_WORK(&chg->batt_update_work, batt_update_work);
 	INIT_WORK(&chg->bms_update_work, bms_update_work);
@@ -12646,6 +12739,7 @@ int smblib_init(struct smb_charger *chg)
 	INIT_DELAYED_WORK(&chg->role_reversal_check,
 					smblib_typec_role_check_work);
 	INIT_DELAYED_WORK(&chg->reg_work, smblib_reg_work);
+	INIT_DELAYED_WORK(&chg->bypass_work, smblib_bypass_work);
 	INIT_DELAYED_WORK(&chg->thermal_setting_work, smblib_thermal_setting_work);
 #if (!defined CONFIG_FUEL_GAUGE_BQ27Z561_MUNCH) && (!defined CONFIG_DUAL_FUEL_GAUGE_BQ27Z561)
 	INIT_DELAYED_WORK(&chg->reduce_fcc_work, reduce_fcc_work);

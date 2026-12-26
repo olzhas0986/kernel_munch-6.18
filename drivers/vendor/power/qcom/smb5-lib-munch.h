@@ -199,6 +199,7 @@ enum print_reason {
 #define SIX_PIN_VFLOAT_VOTER		"SIX_PIN_VFLOAT_VOTER"
 #define NON_FFC_VFLOAT_VOTER		"NON_FFC_VFLOAT_VOTER"
 #define SW_CONN_THERM_VOTER		"SW_CONN_THERM_VOTER"
+#define BYPASS_VOTER			"BYPASS_VOTER"
 
 #define QC3P5_CHARGER_ICL	2000000
 
@@ -994,6 +995,9 @@ struct smb_charger {
 	bool			flag_second_ffc_term_current;
 
 	int			night_chg_flag;
+	bool			bypass_active;
+	struct mutex		bypass_lock;
+	struct delayed_work	bypass_work;
 	u8			apsd_stats;
 };
 
@@ -1085,6 +1089,7 @@ int smblib_get_prop_batt_iterm(struct smb_charger *chg,
 				union power_supply_propval *val);
 int smblib_set_prop_input_suspend(struct smb_charger *chg,
 				const union power_supply_propval *val);
+int smblib_set_bypass(struct smb_charger *chg, bool enable);
 int smblib_set_prop_battery_input_suspend(struct smb_charger *chg,
 				const union power_supply_propval *val);
 int smblib_set_prop_batt_capacity(struct smb_charger *chg,
