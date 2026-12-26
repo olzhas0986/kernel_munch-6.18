@@ -2326,8 +2326,11 @@ irqreturn_t aw86927_irq(int irq, void *data)
 	atomic_set(&aw86927->is_in_rtp_loop, 1);
 	aw_info("%s enter\n", __func__);
 	ret = aw86927_get_irq_state(aw86927);
-	if (ret < 0)
+	if (ret < 0) {
+		atomic_set(&aw86927->is_in_rtp_loop, 0);
+		wake_up_interruptible(&aw86927->wait_q);
 		return IRQ_HANDLED;
+	}
 	/* Also set when the playback is done */
 	if (ret & AW86927_SYSINT_ERROR) {
 		aw86927->rtp_routine_on = 0;
