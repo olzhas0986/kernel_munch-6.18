@@ -2974,6 +2974,9 @@ static int bq_fg_probe(struct i2c_client *client)
 
 	memcpy(bq->regs, regs, NUM_REGS);
 
+	mutex_init(&bq->i2c_rw_lock);
+	mutex_init(&bq->data_lock);
+
 	fg_check_device(bq);
 
 	i2c_set_clientdata(client, bq);
@@ -2981,14 +2984,12 @@ static int bq_fg_probe(struct i2c_client *client)
 	bq_parse_dt(bq);
 
 	bq->regmap = devm_regmap_init_i2c(client, &i2c_bq27z561_regmap_config);
-	if (!bq->regmap)
-		return -ENODEV;
+	if (IS_ERR(bq->regmap))
+		return PTR_ERR(bq->regmap);
 
 	fg_get_manufacture_data(bq);
 	fg_set_fastcharge_mode(bq, false);
 
-	mutex_init(&bq->i2c_rw_lock);
-	mutex_init(&bq->data_lock);
 	device_init_wakeup(bq->dev, 1);
 
 	fg_psy_register(bq);
