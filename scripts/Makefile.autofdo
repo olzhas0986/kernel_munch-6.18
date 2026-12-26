@@ -10,6 +10,11 @@ ifndef CONFIG_DEBUG_INFO
   RUSTFLAGS_AUTOFDO_CLANG += -Cdebuginfo=line-tables-only
 endif
 
+# Without a profile on the command line take the one that Google ships in the tree
+ifeq ($(SRCARCH),arm64)
+  CLANG_AUTOFDO_PROFILE ?= $(wildcard $(srctree)/gki/aarch64/afdo/kernel.afdo)
+endif
+
 ifdef CLANG_AUTOFDO_PROFILE
   CFLAGS_AUTOFDO_CLANG += -fprofile-sample-use=$(CLANG_AUTOFDO_PROFILE) -ffunction-sections
   CFLAGS_AUTOFDO_CLANG += -fsplit-machine-functions
