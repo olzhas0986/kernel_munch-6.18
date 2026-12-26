@@ -790,25 +790,27 @@ static int usbpd_pm_enable_cp(struct usbpd_pm *pdpm, bool enable)
 
 static int usbpd_pm_check_cp_bus_ovp(struct usbpd_pm *pdpm, bool enable)
 {
-	int ret;
+	int ret = -ENODEV;
 	union power_supply_propval val = {0,};
 
 	usbpd_check_cp_sec_psy(pdpm);
 	usbpd_check_cp_psy(pdpm);
 
-	if (!pdpm->cp_sec_psy && !pdpm->cp_sec_psy)
+	if (!pdpm->cp_psy && !pdpm->cp_sec_psy)
 		return -ENODEV;
 
 	val.intval = enable;
-	ret = power_supply_set_property(pdpm->cp_sec_psy,
-			POWER_SUPPLY_PROP_TI_SET_BUS_PROTECTION_FOR_PD, &val);
+	if (pdpm->cp_sec_psy) {
+		ret = power_supply_set_property(pdpm->cp_sec_psy,
+				POWER_SUPPLY_PROP_TI_SET_BUS_PROTECTION_FOR_PD, &val);
+		msleep(10);
+	}
 
-	msleep(10);
-
-	ret = power_supply_set_property(pdpm->cp_psy,
-			POWER_SUPPLY_PROP_TI_SET_BUS_PROTECTION_FOR_PD, &val);
-
-	msleep(10);
+	if (pdpm->cp_psy) {
+		ret = power_supply_set_property(pdpm->cp_psy,
+				POWER_SUPPLY_PROP_TI_SET_BUS_PROTECTION_FOR_PD, &val);
+		msleep(10);
+	}
 
 	return ret;
 }
@@ -1691,6 +1693,8 @@ static void usbpd_pm_check_charge_pump_model_name(struct usbpd_pm *pdpm)
 	int rc;
 
 	usbpd_check_cp_psy(pdpm);
+	if (!pdpm->cp_psy)
+		return;
 	rc = power_supply_get_property(pdpm->cp_psy,POWER_SUPPLY_PROP_MODEL_NAME,&val);
 	if (!rc) {
 		if(!strncmp("ln8000-",val.strval,7))
