@@ -2010,7 +2010,7 @@ static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 						pdpm->request_current * 1000);
 			if (ret == -EBUSY && retry_count <= 3){
 				retry_count++;
-			} else if(retry_count > 3){		
+			} else if (ret == -EBUSY && retry_count > 3) {
 				pr_err("CC conminucation failed, will try to recover flash charging:%d\n",
 						ret);
 				retry_count = 0;
@@ -2139,13 +2139,12 @@ static void usbpd_pm_disconnect(struct usbpd_pm *pdpm)
 {
 	union power_supply_propval pval = {0, };
 
+	cancel_delayed_work_sync(&pdpm->pm_work);
+
 	if (pdpm->cp.sc8551_charge_mode == 1) {
 		usbpd_pm_switch_cp_charge_mode(pdpm,0);
 		msleep(50);
 	}
-
-	cancel_delayed_work_sync(&pdpm->pm_work);
-
 
 #if defined(CONFIG_BQ2597X_CHARGE_PUMP_STANDALONE_MUNCH)
 	pr_err("%s cp close\n", __func__);
