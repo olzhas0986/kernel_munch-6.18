@@ -1789,15 +1789,12 @@ static int ln8000_probe(struct i2c_client *client)
 		return -ENOMEM;
 	}
 	info->dev_role = ln8000_get_dev_role(client);
-	if (IS_ERR_VALUE((unsigned long)info->dev_role)) {
-		kfree(info);
+	if (IS_ERR_VALUE((unsigned long)info->dev_role))
 		return -EINVAL;
-	}
 
 	info->pdata = devm_kzalloc(&client->dev, sizeof(struct ln8000_platform_data), GFP_KERNEL);
 	if (info->pdata == NULL) {
 		ln_err("fail to alloc devm for ln8000_platform_data\n");
-		kfree(info);
 		return -ENOMEM;
 	}
 	info->dev = &client->dev;
@@ -1805,14 +1802,13 @@ static int ln8000_probe(struct i2c_client *client)
 	ret = ln8000_parse_dt(info);
 	if (IS_ERR_VALUE((unsigned long)ret)) {
 		ln_err("fail to parsed dt\n");
-		goto err_devmem;
+		return ret;
 	}
 
 	info->regmap = devm_regmap_init_i2c(client, &ln8000_regmap_config);
 	if (IS_ERR(info->regmap)) {
 		ln_err("fail to initialize regmap\n");
-		ret = PTR_ERR(info->regmap);
-		goto err_devmem;
+		return PTR_ERR(info->regmap);
 	}
 
 	mutex_init(&info->data_lock);
@@ -1830,7 +1826,7 @@ static int ln8000_probe(struct i2c_client *client)
 
 	ret = ln8000_irq_init(info);
 	if (ret < 0) {
-		goto err_psy;
+		goto err_cleanup;
 	}
 
 	if (client->irq) {
@@ -1874,17 +1870,11 @@ err_wakeup:
 			gpiod_put(info->pdata->irq_gpio);
 		}
 	}
-err_psy:
-	power_supply_unregister(info->psy_chg);
-
 err_cleanup:
 	i2c_set_clientdata(client, NULL);
 	mutex_destroy(&info->data_lock);
 	mutex_destroy(&info->i2c_lock);
 	mutex_destroy(&info->irq_lock);
-err_devmem:
-	kfree(info->pdata);
-	kfree(info);
 
 	return ret;
 }
@@ -1904,15 +1894,11 @@ static void ln8000_remove(struct i2c_client *client)
 		}
 	}
 
-	power_supply_unregister(info->psy_chg);
 	i2c_set_clientdata(info->client, NULL);
 
 	mutex_destroy(&info->data_lock);
 	mutex_destroy(&info->i2c_lock);
 	mutex_destroy(&info->irq_lock);
-
-	kfree(info->pdata);
-	kfree(info);
 
 	sysfs_remove_group(&info->dev->kobj, &bq2597x_attr_group);
 }

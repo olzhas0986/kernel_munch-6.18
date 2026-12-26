@@ -1925,12 +1925,6 @@ static int fg_psy_register(struct bq_fg_chip *bq)
 }
 
 
-static void fg_psy_unregister(struct bq_fg_chip *bq)
-{
-
-	power_supply_unregister(bq->fg_psy);
-}
-
 static const u8 fg_dump_regs[] = {
 	0x00, 0x02, 0x04, 0x06,
 	0x08, 0x0A, 0x0C, 0x0E,
@@ -3051,7 +3045,6 @@ static void bq_fg_remove(struct i2c_client *client)
 {
 	struct bq_fg_chip *bq = i2c_get_clientdata(client);
 
-	fg_psy_unregister(bq);
 
 	mutex_destroy(&bq->data_lock);
 	mutex_destroy(&bq->i2c_rw_lock);

@@ -2496,7 +2496,6 @@ static int bq2597x_charger_probe(struct i2c_client *client)
 	return 0;
 
 err_1:
-	power_supply_unregister(bq->fc2_psy);
 	return ret;
 }
 
@@ -2558,8 +2557,6 @@ static void bq2597x_charger_remove(struct i2c_client *client)
 	struct bq2597x *bq = i2c_get_clientdata(client);
 
 	bq2597x_enable_adc(bq, false);
-
-	power_supply_unregister(bq->fc2_psy);
 
 	mutex_destroy(&bq->charging_disable_lock);
 	mutex_destroy(&bq->data_lock);
