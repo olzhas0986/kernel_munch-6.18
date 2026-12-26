@@ -40,6 +40,7 @@ struct sdx55_esoc {
 	bool status_high;
 	bool boot_pending;
 	bool boot_may_retry;
+	bool link_failed;
 	int boot_result;
 	enum esoc_boot_fail_action boot_fail_action;
 	unsigned int boot_retries;

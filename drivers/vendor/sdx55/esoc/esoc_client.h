@@ -21,6 +21,7 @@ struct sdx55_esoc_client_hook {
 	void (*esoc_link_mdm_crash)(void *priv);
 };
 
+void sdx55_esoc_link_failed(void);
 int devm_sdx55_esoc_register_client(struct device *dev,
 				   struct device_node *endpoint,
 				   struct sdx55_esoc_client_hook *hook);

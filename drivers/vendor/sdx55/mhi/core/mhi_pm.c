@@ -901,6 +901,7 @@ static void sdx55_mhi_pm_boot_failed(struct mhi_controller *mhi_cntrl, int ret)
 	dev_err(mhi_cntrl->dev, "MHI boot failed: %d (PM state %s)\n", ret,
 		sdx55_to_mhi_pm_state_str(state));
 	wake_up_all(&mhi_cntrl->state_event);
+	mhi_cntrl->status_cb(mhi_cntrl, mhi_cntrl->priv_data, MHI_CB_BOOTUP_TIMEOUT);
 }
 
 static void sdx55_mhi_pm_pbl_transition(struct mhi_controller *mhi_cntrl)

@@ -4,6 +4,7 @@
 #include <linux/interrupt.h>
 #include <linux/iopoll.h>
 #include <linux/of.h>
+#include <linux/pcie-qcom.h>
 #include <linux/platform_device.h>
 #include <linux/pm_wakeup.h>
 #include <linux/slab.h>
@@ -117,6 +118,7 @@ static void sdx55_pcie_scan(struct work_struct *work)
 	struct sdx55_pcie *host = container_of(to_delayed_work(work),
 					      struct sdx55_pcie, scan);
 	struct pci_dev *pdev;
+	bool failed = false;
 	int ret = -ENOLINK;
 
 	mutex_lock(&host->lock);
@@ -125,11 +127,16 @@ static void sdx55_pcie_scan(struct work_struct *work)
 
 	pci_lock_rescan_remove();
 	sdx55_pcie_wake_link();
-	if (host->needs_reset ||
+	pdev = sdx55_pcie_get_endpoint();
+	if (host->needs_reset && pdev) {
+		if (!qcom_pcie_link_resume(pdev))
+			host->needs_reset = false;
+	} else if (host->needs_reset ||
 	    (host->attempts == SDX55_RESCAN_ATTEMPTS && !sdx55_pcie_wait_link_up(host))) {
 		host->retrain(host->pci);
 		host->needs_reset = false;
 	}
+	pci_dev_put(pdev);
 
 	if (dw_pcie_link_up(host->pci)) {
 		pdev = sdx55_pcie_get_endpoint();
@@ -147,13 +154,17 @@ static void sdx55_pcie_scan(struct work_struct *work)
 	}
 	pci_unlock_rescan_remove();
 
-	if (ret && --host->attempts)
+	if (ret && --host->attempts) {
 		queue_delayed_work(system_freezable_wq, &host->scan,
 				   msecs_to_jiffies(SDX55_RESCAN_DELAY_MS));
-	else if (ret)
+	} else if (ret) {
 		dev_warn(host->pci->dev, "SDX55 PCIe link or MHI unavailable: %d\n", ret);
+		failed = true;
+	}
 unlock:
 	mutex_unlock(&host->lock);
+	if (failed)
+		sdx55_esoc_link_failed();
 }
 
 static void sdx55_pcie_schedule(struct sdx55_pcie *host)
@@ -219,6 +230,7 @@ static void sdx55_pcie_power_off(void *data, unsigned int flags)
 {
 	struct sdx55_pcie *host = data;
 	struct pci_dev *pdev;
+	int ret;
 
 	mutex_lock(&host->lock);
 	host->stopped = true;
@@ -228,6 +240,10 @@ static void sdx55_pcie_power_off(void *data, unsigned int flags)
 		pdev = sdx55_pcie_get_endpoint();
 		if (pdev) {
 			sdx55_mhi_arch_power_off(pdev, !(flags & ESOC_HOOK_MDM_CRASH));
+			/* As msm-4.19: the modem is reset with the link off. */
+			ret = qcom_pcie_link_suspend(pdev);
+			if (ret)
+				dev_warn(host->pci->dev, "the SDX55 link stays on: %d\n", ret);
 			pci_dev_put(pdev);
 		}
 		pci_unlock_rescan_remove();

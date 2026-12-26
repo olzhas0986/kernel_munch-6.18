@@ -28,6 +28,20 @@ void sdx55_esoc_unpublish(struct sdx55_esoc *esoc)
 	mutex_unlock(&sdx55_client_lock);
 }
 
+/*
+ * The modem did not take its boot loader. Called without esoc->lock, its owner
+ * may be waiting for the caller.
+ */
+void sdx55_esoc_link_failed(void)
+{
+	mutex_lock(&sdx55_client_lock);
+	if (sdx55_modem) {
+		WRITE_ONCE(sdx55_modem->link_failed, true);
+		wake_up_all(&sdx55_modem->wait);
+	}
+	mutex_unlock(&sdx55_client_lock);
+}
+
 static void sdx55_esoc_remove_client(void *data)
 {
 	struct sdx55_esoc *esoc = data;
