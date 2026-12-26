@@ -1444,6 +1444,13 @@ static int qcom_pcie_host_init(struct dw_pcie_rp *pp)
 
 	qcom_ep_reset_assert(pcie);
 
+	/*
+	 * The link goes down whenever the modem crashes or restarts. The reset
+	 * of the AER recovery would then hit the boot loader of the modem.
+	 */
+	if (pcie->sdx55)
+		pp->bridge->native_aer = 0;
+
 	ret = pcie->cfg->ops->init(pcie);
 	if (ret)
 		return ret;
