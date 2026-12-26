@@ -2134,7 +2134,8 @@ static void qpnp_flash_led_set_owner(struct led_classdev *cdev)
 
 	if (strcmp(cdev->name, "led:torch_0") &&
 	    strcmp(cdev->name, "led:torch_1") &&
-	    strcmp(cdev->name, "led:switch_0"))
+	    strcmp(cdev->name, "led:switch_0") &&
+	    strcmp(cdev->name, "led:switch_2"))
 		return;
 
 	if (sysfs_file_change_owner(&cdev->dev->kobj, "brightness",
