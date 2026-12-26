@@ -1,6 +1,7 @@
 # POCO F4 (munch, SM8250) bring-up on top of gki_defconfig.
 # Everything needed to reach userspace is built in.
-CONFIG_LOCALVERSION=""
+CONFIG_LOCALVERSION="-Celestine"
+# CONFIG_LOCALVERSION_AUTO is not set
 CONFIG_ARCH_QCOM=y
 CONFIG_COMMON_CLK_QCOM=y
 CONFIG_SM_GCC_8250=y
