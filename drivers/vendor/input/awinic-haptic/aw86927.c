@@ -2483,9 +2483,13 @@ int aw86927_haptics_upload_effect(struct input_dev *dev,
 	if (hrtimer_active(&aw86927->timer)) {
 		rem = hrtimer_get_remaining(&aw86927->timer);
 		time_us = ktime_to_us(rem);
-		aw_info("waiting for playing clear sequence: %lld us\n",
-			time_us);
-		usleep_range(time_us, time_us + 100);
+		if (time_us > 0) {
+			if (time_us > 50000)
+				time_us = 50000;
+			aw_info("waiting for playing clear sequence: %lld us\n",
+				time_us);
+			usleep_range(time_us, time_us + 100);
+		}
 	}
 	aw_dbg("%s: effect->type=0x%x,FF_CONSTANT=0x%x,FF_PERIODIC=0x%x\n",
 		__func__, effect->type, FF_CONSTANT, FF_PERIODIC);
