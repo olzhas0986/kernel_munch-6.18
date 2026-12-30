@@ -511,6 +511,7 @@ struct usbpd {
 	struct typec_partner	*partner;
 	struct typec_partner_desc partner_desc;
 	struct usb_pd_identity	partner_identity;
+	bool			typec_analog_audio_connected;
 
 	struct mutex		swap_lock;
 	bool			send_pr_swap;
@@ -3795,6 +3796,7 @@ static void handle_disconnect(struct usbpd *pd)
 	kobject_uevent(&pd->dev.kobj, KOBJ_CHANGE);
 	typec_unregister_partner(pd->partner);
 	pd->partner = NULL;
+	pd->typec_analog_audio_connected = false;
 
 	if (pd->has_dp) {
 		pd->has_dp = false;
@@ -3858,6 +3860,18 @@ static void usbpd_sm(struct work_struct *w)
 			pd->typec_mode, pd->current_pr,
 			usbpd_state_strings[pd->current_state]);
 	*/
+	/* Register typec partner in case AAA is connected */
+	if (pd->typec_mode == POWER_SUPPLY_TYPEC_SINK_AUDIO_ADAPTER) {
+		if (!pd->partner) {
+			memset(&pd->partner_identity, 0,
+					sizeof(pd->partner_identity));
+			pd->partner_desc.usb_pd = false;
+			pd->partner_desc.accessory = TYPEC_ACCESSORY_AUDIO;
+			pd->partner = typec_register_partner(pd->typec_port,
+							&pd->partner_desc);
+			pd->typec_analog_audio_connected = true;
+		}
+	}
 	hrtimer_cancel(&pd->timer);
 	pd->sm_queued = false;
 
@@ -3871,8 +3885,17 @@ static void usbpd_sm(struct work_struct *w)
 	/* Disconnect? */
 	if (pd->current_pr == PR_NONE) {
 		if (pd->current_state == PE_UNKNOWN &&
-				pd->current_dr == DR_NONE)
+				pd->current_dr == DR_NONE) {
+			/*
+			 * Since PD stack will not be loaded in case AAA is
+			 * connected, call disconnect to unregister typec
+			 * partner
+			 */
+			if (!pd->typec_analog_audio_connected &&
+					pd->partner)
+				handle_disconnect(pd);
 			goto sm_done;
+		}
 
 		handle_disconnect(pd);
 		goto sm_done;
