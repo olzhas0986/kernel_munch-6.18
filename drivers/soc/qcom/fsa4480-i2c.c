@@ -433,7 +433,7 @@ static void fsa4480_remove(struct i2c_client *i2c)
 			(struct fsa4480_priv *)i2c_get_clientdata(i2c);
 
 	if (!fsa_priv)
-		return -EINVAL;
+		return;
 
 	fsa4480_usbc_update_settings(fsa_priv, 0x18, 0x98);
 	cancel_work_sync(&fsa_priv->usbc_analog_work);
