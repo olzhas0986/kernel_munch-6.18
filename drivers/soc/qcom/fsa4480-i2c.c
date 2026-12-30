@@ -7,6 +7,7 @@
 #include <linux/power_supply.h>
 #include <linux/regmap.h>
 #include <linux/i2c.h>
+#include <linux/delay.h>
 #include <linux/mutex.h>
 #include <linux/soc/qcom/fsa4480-i2c.h>
 
@@ -86,7 +87,7 @@ static int fsa4480_usbc_event_changed(struct notifier_block *nb,
 	struct device *dev;
 
 	if (!fsa_priv)
-		return;
+		return -EINVAL;
 
 	dev = fsa_priv->dev;
 	if (!dev)
@@ -133,7 +134,7 @@ static int fsa4480_usbc_analog_setup_switches(struct fsa4480_priv *fsa_priv)
 	struct device *dev;
 
 	if (!fsa_priv)
-		return;
+		return -EINVAL;
 	dev = fsa_priv->dev;
 	if (!dev)
 		return -EINVAL;
@@ -198,7 +199,7 @@ int fsa4480_reg_notifier(struct notifier_block *nb,
 
 	fsa_priv = (struct fsa4480_priv *)i2c_get_clientdata(client);
 	if (!fsa_priv)
-		return;
+		return -EINVAL;
 
 	rc = blocking_notifier_chain_register
 				(&fsa_priv->fsa4480_notifier, nb);
@@ -239,7 +240,7 @@ int fsa4480_unreg_notifier(struct notifier_block *nb,
 
 	fsa_priv = (struct fsa4480_priv *)i2c_get_clientdata(client);
 	if (!fsa_priv)
-		return;
+		return -EINVAL;
 	dev = fsa_priv->dev;
 	if (!dev)
 		return -EINVAL;
@@ -298,7 +299,7 @@ int fsa4480_switch_event(struct device_node *node,
 
 	fsa_priv = (struct fsa4480_priv *)i2c_get_clientdata(client);
 	if (!fsa_priv)
-		return;
+		return -EINVAL;
 	if (!fsa_priv->regmap)
 		return -EINVAL;
 
@@ -356,7 +357,6 @@ static int fsa4480_probe(struct i2c_client *i2c)
 	struct fsa4480_priv *fsa_priv;
 	int rc = 0;
 	union power_supply_propval mode;
-#endif
 
 	fsa_priv = devm_kzalloc(&i2c->dev, sizeof(*fsa_priv),
 				GFP_KERNEL);
@@ -433,7 +433,7 @@ static void fsa4480_remove(struct i2c_client *i2c)
 			(struct fsa4480_priv *)i2c_get_clientdata(i2c);
 
 	if (!fsa_priv)
-		return;
+		return -EINVAL;
 
 	fsa4480_usbc_update_settings(fsa_priv, 0x18, 0x98);
 	cancel_work_sync(&fsa_priv->usbc_analog_work);
