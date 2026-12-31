@@ -2731,6 +2731,9 @@ int policydb_read(struct policydb *p, struct policy_file *fp)
 	p->reject_unknown = !!(le32_to_cpu(buf[1]) & REJECT_UNKNOWN);
 	p->allow_unknown = !!(le32_to_cpu(buf[1]) & ALLOW_UNKNOWN);
 
+	if (le32_to_cpu(buf[1]) & POLICYDB_CONFIG_ANDROID_NETLINK_ROUTE)
+		p->android_netlink_route = 1;
+
 	if (p->policyvers >= POLICYDB_VERSION_POLCAP) {
 		rc = ebitmap_read(&p->policycaps, fp);
 		if (rc)
@@ -3896,6 +3899,8 @@ int policydb_write(struct policydb *p, struct policy_file *fp)
 		config |= REJECT_UNKNOWN;
 	if (p->allow_unknown)
 		config |= ALLOW_UNKNOWN;
+	if (p->android_netlink_route)
+		config |= POLICYDB_CONFIG_ANDROID_NETLINK_ROUTE;
 
 	/* Write the magic number and string identifiers. */
 	buf[0] = cpu_to_le32(POLICYDB_MAGIC);

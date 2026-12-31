@@ -187,6 +187,12 @@ int selinux_nlmsg_lookup(u16 sclass, u16 nlmsg_type, u32 *perm)
 			*perm = NETLINK_ROUTE_SOCKET__NLMSG;
 			return 0;
 		}
+		/* Android policies before netlink_xperm ask for this */
+		if (nlmsg_type == RTM_GETLINK &&
+		    selinux_android_nlroute_getlink()) {
+			*perm = NETLINK_ROUTE_SOCKET__NLMSG_READPRIV;
+			return 0;
+		}
 		return nlmsg_perm(nlmsg_type, perm, nlmsg_route_perms,
 				  sizeof(nlmsg_route_perms));
 		break;
