@@ -587,5 +587,10 @@
 			qcom,display-topology = <1 1 1>;
 			qcom,default-topology-index = <0>;
 		};
+		timing@2 {
+			qcom,mdss-dsi-panel-phy-timings = [00 24 0a 0a 26 24 0a 0a 06 02 04 00 1e 1a];
+			qcom,display-topology = <1 1 1>;
+			qcom,default-topology-index = <0>;
+		};
 	};
 };
