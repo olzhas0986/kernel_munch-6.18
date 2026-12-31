@@ -2097,7 +2097,7 @@ static int fts_reset_mode(int mode)
 		fts_restore_normal_mode();
 		fts_data->gamemode_enabled = false;
 		fts_data->is_expert_mode = false;
-	} else if (mode < Touch_Mode_NUM) {
+	} else if (mode > Touch_Game_Mode && mode < Touch_Mode_NUM) {
 		fts_restore_mode_value(mode, GET_DEF_VALUE);
 	} else {
 		FTS_ERROR("mode:%d don't support", mode);
