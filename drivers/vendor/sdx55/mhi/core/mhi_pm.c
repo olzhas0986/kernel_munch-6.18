@@ -266,7 +266,8 @@ void sdx55_mhi_pm_post_ready(struct work_struct *work)
 
 	status_ret = sdx55_mhi_read_reg(mhi_cntrl, mhi_cntrl->regs, MHISTATUS, &status);
 	ee_ret = sdx55_mhi_read_reg(mhi_cntrl, mhi_cntrl->bhi, BHI_EXECENV, &ee);
-	dev_rp_offset = READ_ONCE(mhi_cntrl->mhi_ctxt->er_ctxt[0].rp) - ring->iommu_base;
+	/* rp is not 8-byte aligned: with LTO READ_ONCE() is a load-acquire and faults */
+	dev_rp_offset = mhi_cntrl->mhi_ctxt->er_ctxt[0].rp - ring->iommu_base;
 	host_rp_offset = READ_ONCE(ring->rp) - ring->base;
 	read_unlock_bh(&mhi_cntrl->pm_lock);
 
