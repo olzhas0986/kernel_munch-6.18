@@ -1377,3 +1377,7 @@
 #endif
 
 #include "munch-bcl.dtsi"
+
+#ifdef MUNCH_NPU
+#include "munch-npu.dtsi"
+#endif

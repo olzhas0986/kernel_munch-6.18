@@ -1,0 +1,304 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Kona v2 NPU, including the private NPUCC and PAS 23 resources. */
+&{/} {
+	smp2p-npu {
+		compatible = "qcom,smp2p";
+		qcom,smem = <617>, <616>;
+		interrupts-extended = <&ipcc IPCC_CLIENT_NPU IPCC_MPROC_SIGNAL_SMP2P
+				      IRQ_TYPE_EDGE_RISING>;
+		mboxes = <&msm_npu IPCC_CLIENT_NPU IPCC_MPROC_SIGNAL_SMP2P>;
+		qcom,local-pid = <0>;
+		qcom,remote-pid = <10>;
+
+		smp2p_npu_out: master-kernel {
+			qcom,entry-name = "master-kernel";
+			#qcom,smem-state-cells = <1>;
+		};
+
+		slave-kernel {
+			qcom,entry-name = "slave-kernel";
+			interrupt-controller;
+			#interrupt-cells = <2>;
+		};
+	};
+};
+
+&soc {
+	#address-cells = <2>;
+	#size-cells = <2>;
+
+	msm_npu: accelerator@9800000 {
+		compatible = "qcom,sm8250-npu";
+		reg = <0 0x09800000 0 0x10000>,
+		      <0 0x09810000 0 0x10000>,
+		      <0 0x09900000 0 0x20000>,
+		      <0 0x09980000 0 0x10000>,
+		      <0 0x099f0000 0 0x10000>,
+		      <0 0x17c00000 0 0x10000>,
+		      <0 0x01f40000 0 0x40000>;
+		reg-names = "qdsp6ss", "qdsp6ss_pll", "tcm", "cc", "core",
+			    "apss_shared", "tcsr";
+		memory-region = <&npu_mem>;
+		firmware-name = "npu.mdt";
+		qcom,npu-dsp-sid-mapped;
+		interrupts = <GIC_SPI 368 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 365 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 364 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 366 IRQ_TYPE_EDGE_RISING>;
+		interrupt-names = "ipc_irq", "general_irq", "error_irq", "wdg_bite_irq";
+		iommus = <&apps_smmu 0x1081 0x400>, <&apps_smmu 0x1082 0x400>,
+			 <&apps_smmu 0x10a1 0x400>, <&apps_smmu 0x10a2 0x400>,
+			 <&apps_smmu 0x10c1 0x400>, <&apps_smmu 0x10c2 0x400>;
+		power-domains = <&rpmhpd RPMHPD_CX>;
+		clocks = <&rpmhcc RPMH_CXO_CLK>, <&gcc GCC_NPU_CFG_AHB_CLK>,
+			 <&gcc GCC_NPU_AXI_CLK>, <&gcc GCC_NPU_DMA_CLK>,
+			 <&gcc GCC_NPU_GPLL0_CLK_SRC>, <&gcc GCC_NPU_GPLL0_DIV_CLK_SRC>;
+		clock-names = "xo", "cfg", "axi", "dma", "gpll", "gpll-div";
+		interconnects = <&gem_noc MASTER_AMPSS_M0 0 &config_noc SLAVE_NPU_CFG 0>,
+				<&compute_noc MASTER_NPU 0 &mc_virt SLAVE_EBI_CH0 0>;
+		interconnect-names = "config", "memory";
+		#cooling-cells = <2>;
+
+		qcom,qmp = <&aoss_qmp>;
+		qcom,smem-states = <&smp2p_npu_out 0>;
+		qcom,smem-state-names = "stop";
+		#mbox-cells = <2>;
+		mboxes = <&ipcc IPCC_CLIENT_NPU IPCC_MPROC_SIGNAL_GLINK_QMP>,
+			 <&ipcc IPCC_CLIENT_NPU IPCC_MPROC_SIGNAL_SMP2P>;
+		mbox-names = "glink", "smp2p";
+
+
+		qcom,npu-pwrlevels {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			compatible = "qcom,npu-pwrlevels";
+			initial-pwrlevel = <5>;
+			qcom,npu-pwrlevel@0 {
+				reg = <0>;
+				vreg = <1>;
+				clk-freq = <19200000
+					100000000
+					300000000
+					300000000
+					300000000
+					300000000
+					200000000
+					40000000
+					300000000
+					100000000
+					19200000
+					50000000
+					50000000
+					100000000
+					100000000
+					100000000
+					19200000
+					100000000
+					19200000
+					50000000
+					200000000
+					200000000
+					50000000
+					19200000
+					300000000
+					300000000
+					19200000
+					300000000>;
+			};
+
+			qcom,npu-pwrlevel@1 {
+				reg = <1>;
+				vreg = <2>;
+				clk-freq = <19200000
+					200000000
+					406000000
+					406000000
+					406000000
+					406000000
+					267000000
+					40000000
+					403000000
+					200000000
+					19200000
+					50000000
+					50000000
+					200000000
+					200000000
+					200000000
+					19200000
+					200000000
+					19200000
+					50000000
+					406000000
+					406000000
+					50000000
+					19200000
+					406000000
+					406000000
+					19200000
+					400000000>;
+			};
+
+			qcom,npu-pwrlevel@2 {
+				reg = <2>;
+				vreg = <3>;
+				clk-freq = <19200000
+					333000000
+					533000000
+					533000000
+					533000000
+					533000000
+					403000000
+					75000000
+					533000000
+					214000000
+					19200000
+					50000000
+					100000000
+					214000000
+					214000000
+					214000000
+					19200000
+					214000000
+					19200000
+					50000000
+					533000000
+					533000000
+					50000000
+					19200000
+					533000000
+					533000000
+					19200000
+					500000000>;
+			};
+
+			qcom,npu-pwrlevel@3 {
+				reg = <3>;
+				vreg = <4>;
+				clk-freq = <19200000
+					428000000
+					730000000
+					730000000
+					730000000
+					730000000
+					533000000
+					75000000
+					700000000
+					300000000
+					19200000
+					100000000
+					200000000
+					300000000
+					300000000
+					300000000
+					19200000
+					300000000
+					19200000
+					100000000
+					730000000
+					730000000
+					100000000
+					19200000
+					730000000
+					730000000
+					19200000
+					660000000>;
+			};
+
+			qcom,npu-pwrlevel@4 {
+				reg = <4>;
+				vreg = <6>;
+				clk-freq = <19200000
+					500000000
+					920000000
+					920000000
+					920000000
+					920000000
+					700000000
+					75000000
+					806000000
+					300000000
+					19200000
+					100000000
+					200000000
+					300000000
+					300000000
+					300000000
+					19200000
+					300000000
+					19200000
+					100000000
+					920000000
+					920000000
+					100000000
+					19200000
+					920000000
+					920000000
+					19200000
+					800000000>;
+			};
+
+			qcom,npu-pwrlevel@5 {
+				reg = <5>;
+				vreg = <7>;
+				clk-freq = <19200000
+					500000000
+					1000000000
+					1000000000
+					1000000000
+					1000000000
+					700000000
+					75000000
+					806000000
+					300000000
+					19200000
+					100000000
+					200000000
+					300000000
+					300000000
+					300000000
+					19200000
+					300000000
+					19200000
+					100000000
+					1000000000
+					1000000000
+					100000000
+					19200000
+					1000000000
+					1000000000
+					19200000
+					800000000>;
+			};
+		};
+
+		glink-edge {
+			interrupts-extended = <&ipcc IPCC_CLIENT_NPU IPCC_MPROC_SIGNAL_GLINK_QMP
+					      IRQ_TYPE_EDGE_RISING>;
+			mboxes = <&msm_npu IPCC_CLIENT_NPU IPCC_MPROC_SIGNAL_GLINK_QMP>;
+			label = "npu";
+			qcom,remote-pid = <10>;
+
+			ipc-router {
+				qcom,glink-channels = "IPCRTR";
+			};
+		};
+	};
+};
+
+&{/thermal-zones/npu-thermal} {
+	trips {
+		npu_passive: trip-passive {
+			temperature = <85000>;
+			hysteresis = <3000>;
+			type = "passive";
+		};
+	};
+
+	cooling-maps {
+		map0 {
+			trip = <&npu_passive>;
+			cooling-device = <&msm_npu 0 5>;
+		};
+	};
+};
