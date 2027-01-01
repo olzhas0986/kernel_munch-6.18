@@ -272,6 +272,44 @@ void qcom_remove_glink_subdev(struct rproc *rproc, struct qcom_rproc_glink *glin
 }
 EXPORT_SYMBOL_GPL(qcom_remove_glink_subdev);
 
+static void glink_crash_stop(struct rproc_subdev *subdev, bool crashed)
+{
+	struct qcom_rproc_glink *glink = container_of(subdev, struct qcom_rproc_glink, crash);
+
+	if (crashed && !IS_ERR_OR_NULL(glink->edge))
+		qcom_glink_smem_crashed(glink->edge);
+}
+
+/**
+ * qcom_add_glink_crash_subdev() - stop waiting for a crashed remote at once
+ * @rproc:	rproc handle
+ * @glink:	glink subdev, added before
+ *
+ * Subdevs stop in reverse order, so add this one last. Senders that wait for a
+ * dead remote can hold locks that the other subdevs need to stop.
+ */
+void qcom_add_glink_crash_subdev(struct rproc *rproc, struct qcom_rproc_glink *glink)
+{
+	if (!glink->node)
+		return;
+
+	glink->crash.stop = glink_crash_stop;
+	rproc_add_subdev(rproc, &glink->crash);
+}
+EXPORT_SYMBOL_GPL(qcom_add_glink_crash_subdev);
+
+/**
+ * qcom_remove_glink_crash_subdev() - remove the crash subdev
+ * @rproc:	rproc handle
+ * @glink:	glink subdev, not removed yet
+ */
+void qcom_remove_glink_crash_subdev(struct rproc *rproc, struct qcom_rproc_glink *glink)
+{
+	if (glink->node)
+		rproc_remove_subdev(rproc, &glink->crash);
+}
+EXPORT_SYMBOL_GPL(qcom_remove_glink_crash_subdev);
+
 /**
  * qcom_register_dump_segments() - register segments for coredump
  * @rproc:	remoteproc handle

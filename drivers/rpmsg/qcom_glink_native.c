@@ -101,6 +101,7 @@ struct glink_core_rx_intent {
  * @tx_avail_notify: Waitqueue for pending tx tasks
  * @sent_read_notify: flag to check cmd sent or not
  * @abort_tx:	flag indicating that all tx attempts should fail
+ * @crashed:	flag indicating that the remote will not free or grant anything
  */
 struct qcom_glink {
 	struct device *dev;
@@ -126,6 +127,7 @@ struct qcom_glink {
 	bool sent_read_notify;
 
 	bool abort_tx;
+	bool crashed;
 };
 
 enum {
@@ -364,7 +366,7 @@ static int qcom_glink_tx(struct qcom_glink *glink,
 			goto out;
 		}
 
-		if (glink->abort_tx) {
+		if (glink->abort_tx || READ_ONCE(glink->crashed)) {
 			ret = -EIO;
 			goto out;
 		}
@@ -378,7 +380,8 @@ static int qcom_glink_tx(struct qcom_glink *glink,
 		spin_unlock_irqrestore(&glink->tx_lock, flags);
 
 		wait_event_timeout(glink->tx_avail_notify,
-				   qcom_glink_tx_avail(glink) >= tlen, 10 * HZ);
+				   qcom_glink_tx_avail(glink) >= tlen ||
+				   glink->abort_tx || READ_ONCE(glink->crashed), 10 * HZ);
 
 		spin_lock_irqsave(&glink->tx_lock, flags);
 
@@ -1435,6 +1438,11 @@ static int qcom_glink_request_intent(struct qcom_glink *glink,
 
 	mutex_lock(&channel->intent_req_lock);
 
+	if (READ_ONCE(glink->crashed)) {
+		ret = -ECANCELED;
+		goto unlock;
+	}
+
 	WRITE_ONCE(channel->intent_req_result, -1);
 	WRITE_ONCE(channel->intent_received, false);
 
@@ -1454,12 +1462,12 @@ static int qcom_glink_request_intent(struct qcom_glink *glink,
 				 READ_ONCE(channel->intent_req_result) == 0 ||
 				 (READ_ONCE(channel->intent_req_result) > 0 &&
 				  READ_ONCE(channel->intent_received)) ||
-				 glink->abort_tx,
+				 glink->abort_tx || READ_ONCE(glink->crashed),
 				 10 * HZ);
 	if (!ret) {
 		dev_err(glink->dev, "intent request timed out\n");
 		ret = -ETIMEDOUT;
-	} else if (glink->abort_tx) {
+	} else if (glink->abort_tx || READ_ONCE(glink->crashed)) {
 		ret = -ECANCELED;
 	} else {
 		ret = READ_ONCE(channel->intent_req_result) ? 0 : -EAGAIN;
@@ -1941,6 +1949,25 @@ static int qcom_glink_remove_device(struct device *dev, void *data)
 	device_unregister(dev);
 
 	return 0;
+}
+
+/*
+ * The remote has crashed and grants no more intents. Fail those who wait for one.
+ * Other messages still go out, the clients may need them to clean up.
+ */
+void qcom_glink_native_crashed(struct qcom_glink *glink)
+{
+	struct glink_channel *channel;
+	unsigned long flags;
+	int cid;
+
+	WRITE_ONCE(glink->crashed, true);
+	wake_up_all(&glink->tx_avail_notify);
+
+	spin_lock_irqsave(&glink->idr_lock, flags);
+	idr_for_each_entry(&glink->lcids, channel, cid)
+		wake_up_all(&channel->intent_req_wq);
+	spin_unlock_irqrestore(&glink->idr_lock, flags);
 }
 
 void qcom_glink_native_remove(struct qcom_glink *glink)

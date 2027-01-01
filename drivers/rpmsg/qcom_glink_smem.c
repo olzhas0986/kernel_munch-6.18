@@ -367,6 +367,12 @@ err_put_dev:
 }
 EXPORT_SYMBOL_GPL(qcom_glink_smem_register);
 
+void qcom_glink_smem_crashed(struct qcom_glink_smem *smem)
+{
+	qcom_glink_native_crashed(smem->glink);
+}
+EXPORT_SYMBOL_GPL(qcom_glink_smem_crashed);
+
 void qcom_glink_smem_unregister(struct qcom_glink_smem *smem)
 {
 	struct qcom_glink *glink = smem->glink;

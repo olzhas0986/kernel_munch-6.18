@@ -11,6 +11,7 @@ struct qcom_sysmon;
 
 struct qcom_rproc_glink {
 	struct rproc_subdev subdev;
+	struct rproc_subdev crash;
 
 	const char *ssr_name;
 
@@ -49,6 +50,8 @@ void qcom_minidump(struct rproc *rproc, unsigned int minidump_id,
 void qcom_add_glink_subdev(struct rproc *rproc, struct qcom_rproc_glink *glink,
 			   const char *ssr_name);
 void qcom_remove_glink_subdev(struct rproc *rproc, struct qcom_rproc_glink *glink);
+void qcom_add_glink_crash_subdev(struct rproc *rproc, struct qcom_rproc_glink *glink);
+void qcom_remove_glink_crash_subdev(struct rproc *rproc, struct qcom_rproc_glink *glink);
 
 int qcom_register_dump_segments(struct rproc *rproc, const struct firmware *fw);
 
