@@ -91,6 +91,7 @@ CONFIG_TYPEC=y
 # debug: log survives warm reset, stock 4.19 reads it back from pstore
 CONFIG_DEBUG_FS=y
 CONFIG_PSTORE=y
+# CONFIG_PSTORE_COMPRESS is not set
 CONFIG_PSTORE_CONSOLE=y
 CONFIG_PSTORE_PMSG=y
 CONFIG_PSTORE_RAM=y
@@ -99,6 +100,7 @@ CONFIG_PANIC_TIMEOUT=5
 CONFIG_QCOM_WDT=y
 CONFIG_WATCHDOG_PRETIMEOUT_GOV=y
 CONFIG_WATCHDOG_PRETIMEOUT_GOV_PANIC=y
+CONFIG_BOOTPARAM_HARDLOCKUP_PANIC=y
 
 # as rcu_nocbs=0-7 on the command line of the stock kernel: a CPU with
 # callbacks may sleep
