@@ -220,6 +220,7 @@ CONFIG_NOMOUNT=y
 # structures: the CPU time of the apps in the battery statistics needs it. None
 # of them looks at drivers, which are more than half of it
 CONFIG_DEBUG_INFO_BTF=y
+# Only without LTO, see its help text
 CONFIG_DEBUG_INFO_BTF_NO_DRIVERS=y
 # CONFIG_DEBUG_INFO_BTF_MODULES is not set
 # CONFIG_SCHED_CLASS_EXT is not set
@@ -266,6 +267,9 @@ CONFIG_DEBUG_INFO_BTF_NO_DRIVERS=y
 
 # It only printed warnings here (permissive), so it did not protect anything
 # CONFIG_CFI is not set
+
+# Let the compiler optimize across files
+CONFIG_LTO_CLANG_THIN=y
 
 # A second interrupt priority for NMIs. The firmware of the phone hangs with it,
 # but every local_irq_save() pays for it
