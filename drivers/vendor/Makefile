@@ -12,6 +12,7 @@ obj-y						+= input/xiaomi/
 obj-$(CONFIG_TOUCHSCREEN_FOCALTECH_3658U)	+= input/focaltech_3658u/
 obj-$(CONFIG_MSM_GLOBAL_SYNX)			+= media/synx/
 obj-$(CONFIG_MSM_CVP_V4L2)			+= media/cvp/
+obj-$(CONFIG_MSM_NPU_SM8250)			+= media/npu/
 obj-$(CONFIG_LEDS_QPNP_FLASH_V2)		+= leds/
 obj-$(CONFIG_IR_SPI_MUNCH)			+= ir/ir-spi-munch.o
 obj-$(CONFIG_CNSS2)				+= wlan/cnss2/

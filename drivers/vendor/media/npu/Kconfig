@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config MSM_NPU_SM8250
+	bool "Kona v2 NPU for Xiaomi munch"
+	depends on ARM64 && ARCH_QCOM && INTERCONNECT_QCOM_SM8250=y
+	depends on SM_GCC_8250=y && QCOM_RPMHPD=y && QCOM_MDT_LOADER=y
+	depends on QCOM_SCM=y && QCOM_AOSS_QMP=y && QCOM_LLCC=y
+	depends on QCOM_SMP2P=y && QCOM_IPCC=y && RPMSG_QCOM_GLINK_SMEM=y
+	depends on ARM_SMMU=y && DMA_SHARED_BUFFER && INTERCONNECT && THERMAL
+	help
+	  Enable support for Neural Processing Unit
+	  for specific QTI chipsets.
+	  This module serves as the common driver
+	  for npu which provides acceleration for neural
+	  network processing.
