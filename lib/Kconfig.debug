@@ -389,12 +389,15 @@ config DEBUG_INFO_BTF
 
 config DEBUG_INFO_BTF_NO_DRIVERS
 	bool "Leave the drivers out of the BTF type information"
-	depends on DEBUG_INFO_BTF && !HID_BPF
+	depends on DEBUG_INFO_BTF && !HID_BPF && !LTO
 	help
 	  Skip everything below drivers/ in the BTF of vmlinux. BPF programs
 	  that look at the core kernel, the memory management, the file
 	  systems and the network do not notice, while a kernel with many
 	  drivers gets several megabytes smaller.
+
+	  Not with LTO: the types of all files are merged there, those of the
+	  core kernel refer to skipped ones and pahole crashes.
 
 	  Say N if BPF programs trace drivers or walk the list of wakeup
 	  sources: the functions for that live below drivers/ and go too.
