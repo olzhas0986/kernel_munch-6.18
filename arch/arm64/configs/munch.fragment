@@ -485,3 +485,4 @@ CONFIG_DMI=y
 
 # FSA4480 analog audio switch (USB-C passive headset routing)
 CONFIG_QCOM_FSA4480_I2C=y
+CONFIG_MSM_NPU_SM8250=y
