@@ -2206,14 +2206,14 @@ static int qcom_pcie_resume_noirq(struct device *dev)
 		ret = icc_enable(pcie->icc_cpu);
 		if (ret) {
 			dev_err(dev, "Failed to enable CPU-PCIe interconnect path: %d\n", ret);
-			return ret;
+			goto err_closed;
 		}
 	}
 
 	if (pcie->suspended) {
 		ret = qcom_pcie_host_init(&pcie->pci->pp);
 		if (ret)
-			return ret;
+			goto err_closed;
 
 		pcie->suspended = false;
 	}
@@ -2221,6 +2221,11 @@ static int qcom_pcie_resume_noirq(struct device *dev)
 	qcom_pcie_icc_opp_update(pcie);
 
 	return 0;
+
+err_closed:
+	/* The PCI core goes on with the resume, keep it off the registers. */
+	dw_pcie_set_suspended(pcie->pci, true);
+	return ret;
 }
 
 static const struct of_device_id qcom_pcie_match[] = {
@@ -2563,6 +2568,9 @@ int qcom_pcie_drv_suspend(struct pci_dev *endpoint, int (*request)(bool enable))
 		return -EOPNOTSUPP;
 
 	pci = pcie->pci;
+	if (pci->suspended)
+		return -ENOLINK;
+
 	slot = list_first_entry(&pcie->ports, struct qcom_pcie_port, list);
 	ret = qcom_pcie_drv_get_phy_clks(pcie, slot);
 	if (ret)
@@ -2620,7 +2628,8 @@ EXPORT_SYMBOL_GPL(qcom_pcie_drv_suspend);
  * @request: as for qcom_pcie_drv_suspend()
  *
  * The link is usable again after an error of @request too: the CPUs have their
- * votes back.
+ * votes back. Without the votes an access could hang the bus, so the link stays
+ * closed then and the result is -ENOLINK. qcom_pcie_link_resume() starts it anew.
  */
 int qcom_pcie_drv_resume(struct pci_dev *endpoint, int (*request)(bool enable))
 {
@@ -2632,9 +2641,13 @@ int qcom_pcie_drv_resume(struct pci_dev *endpoint, int (*request)(bool enable))
 	dev_pm_genpd_set_hwmode(pcie->pci->dev, false);
 	ret = qcom_pcie_drv_reclaim(pcie, list_first_entry(&pcie->ports,
 							   struct qcom_pcie_port, list));
-	if (ret)
+	if (ret) {
 		dev_err(pcie->pci->dev, "failed to restore the votes: %d\n", ret);
-	ret = request(false) ?: ret;
+		request(false);
+		pm_runtime_put_noidle(&port->dev);
+		return -ENOLINK;
+	}
+	ret = request(false);
 
 	/* The other side may have gated CLKREQ#. */
 	val = readl(pcie->parf + PARF_CLKREQ_OVERRIDE);

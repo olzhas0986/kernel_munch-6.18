@@ -21,6 +21,18 @@ static int msm_pcie_drv_request(bool enable)
 				     enable);
 }
 
+static void msm_pcie_notify(struct msm_pcie_register_event *reg,
+			    enum msm_pcie_event event)
+{
+	struct msm_pcie_notify notify = {
+		.event = event,
+		.user = reg->user,
+	};
+
+	if (reg->events & event)
+		reg->callback(&notify);
+}
+
 int msm_pcie_pm_control(enum msm_pcie_pm_opt pm_opt, u32 busnr, void *user,
 			void *data, u32 options)
 {
@@ -38,27 +50,17 @@ int msm_pcie_pm_control(enum msm_pcie_pm_opt pm_opt, u32 busnr, void *user,
 		if (!msm_pcie_with_drv)
 			return qcom_pcie_link_resume(pdev);
 
-		/* The link is usable after an error too. */
+		/* The link is usable after an error too, except for -ENOLINK. */
 		msm_pcie_with_drv = false;
 		ret = qcom_pcie_drv_resume(pdev, msm_pcie_drv_request);
 		if (ret)
 			pci_err(pdev, "the ADSP did not return the link: %d\n", ret);
+		if (ret == -ENOLINK)
+			msm_pcie_notify(msm_pcie_reg, MSM_PCIE_EVENT_LINKDOWN);
 		return 0;
 	default:
 		return 0;
 	}
-}
-
-static void msm_pcie_notify(struct msm_pcie_register_event *reg,
-			    enum msm_pcie_event event)
-{
-	struct msm_pcie_notify notify = {
-		.event = event,
-		.user = reg->user,
-	};
-
-	if (reg->events & event)
-		reg->callback(&notify);
 }
 
 static irqreturn_t msm_pcie_wake_irq(int irq, void *data)

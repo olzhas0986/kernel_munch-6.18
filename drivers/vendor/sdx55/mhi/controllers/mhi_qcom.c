@@ -90,7 +90,7 @@ static int sdx55_mhi_link_suspend(struct mhi_controller *controller)
 	return ret;
 }
 
-static void sdx55_mhi_link_resume(struct mhi_controller *controller)
+static int sdx55_mhi_link_resume(struct mhi_controller *controller)
 {
 	struct sdx55_mhi_pci *priv = sdx55_mhi_controller_get_devdata(controller);
 	int ret;
@@ -99,6 +99,9 @@ static void sdx55_mhi_link_resume(struct mhi_controller *controller)
 	ret = qcom_pcie_drv_resume(priv->pdev, sdx55_drv_request);
 	if (ret)
 		dev_err(controller->dev, "the ADSP did not return the link: %d\n", ret);
+
+	/* After any other error the link is usable. */
+	return ret == -ENOLINK ? ret : 0;
 }
 
 static int sdx55_mhi_runtime_suspend(struct device *dev)
@@ -127,8 +130,9 @@ static int sdx55_mhi_runtime_resume(struct device *dev)
 
 	guard(mutex)(&controller->pm_mutex);
 
-	sdx55_mhi_link_resume(controller);
-	ret = sdx55_mhi_pm_fast_resume(controller, true);
+	ret = sdx55_mhi_link_resume(controller);
+	if (!ret)
+		ret = sdx55_mhi_pm_fast_resume(controller, true);
 	if (ret)
 		dev_err(controller->dev, "failed to resume MHI: %d\n", ret);
 
@@ -567,8 +571,9 @@ static int sdx55_mhi_pci_resume_noirq(struct device *dev)
 {
 	struct sdx55_mhi_pci *priv = sdx55_mhi_controller_get_devdata(dev_get_drvdata(dev));
 
-	if (priv->handed_over)
-		sdx55_mhi_link_resume(dev_get_drvdata(dev));
+	/* Without the link MHI stays suspended. */
+	if (priv->handed_over && sdx55_mhi_link_resume(dev_get_drvdata(dev)))
+		priv->fast_suspended = false;
 
 	return 0;
 }

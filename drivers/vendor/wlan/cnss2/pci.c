@@ -3292,6 +3292,11 @@ int cnss_auto_resume(struct device *dev)
 
 	mutex_lock(&pci_priv->bus_lock);
 	cnss_pci_link_from_drv(pci_priv);
+	/* 6.18: without the link the recovery takes over. */
+	if (pci_priv->pci_link_down_ind) {
+		mutex_unlock(&pci_priv->bus_lock);
+		return -EAGAIN;
+	}
 	ret = cnss_pci_resume_bus(pci_priv);
 	if (ret) {
 		mutex_unlock(&pci_priv->bus_lock);
