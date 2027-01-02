@@ -10,6 +10,14 @@ config MSM_ADSPRPC
 	  Downstream /dev/adsprpc-smd driver ported from msm-4.19.
 
 
+config QCOM_FSA4480_I2C
+	bool "Fairchild FSA4480 chip with I2C"
+	select REGMAP_I2C
+	depends on I2C
+	help
+	  Support for the Fairchild FSA4480 IC switch chip controlled
+	  over I2C, used for USB-C analog audio routing.
+
 config MUNCH_SECURE_PLAYBACK
 	bool "Protected video playback on Xiaomi munch"
 	depends on MUNCH_QSEECOM && ARM_SMMU=y && ARM_SMMU_QCOM=y && ARM64_4K_PAGES

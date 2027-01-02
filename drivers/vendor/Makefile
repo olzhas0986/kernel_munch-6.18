@@ -34,6 +34,7 @@ obj-$(CONFIG_MSM_BUS_NODES)			+= soc/bus_nodes.o
 obj-$(CONFIG_MSM_SMP2P_SLEEPSTATE)	+= soc/smp2p_sleepstate.o
 obj-$(CONFIG_MSM_BT_POWER)			+= soc/bluetooth-power.o
 obj-$(CONFIG_BTFM_SLIM)				+= soc/btfm_slim.o
+obj-$(CONFIG_QCOM_FSA4480_I2C)			+= soc/fsa4480-i2c.o
 obj-$(CONFIG_SND_USB_AUDIO_QMI)			+= soc/usb_audio_offload.o
 obj-$(CONFIG_ASHMEM_C)				+= ashmem/ashmem-legacy.o
 obj-$(CONFIG_MUNCH_AUDIO)			+= techpack/audio/
