@@ -1936,7 +1936,12 @@ static unsigned int _get_protection_flags(struct kgsl_pagetable *pt,
 {
 	unsigned int flags = IOMMU_READ | IOMMU_WRITE |
 		IOMMU_NOEXEC;
-	/* the system cache (upstream hint, LLC no-write-allocate) hints are not offered */
+	struct adreno_device *adreno_dev = ADRENO_DEVICE(KGSL_MMU_DEVICE(pt->mmu));
+
+	/* On the MMU-500 only the page tables can send the GPU to its slice */
+	if (pt->mmu->subtype == KGSL_IOMMU_SMMU_V500 &&
+	    !IS_ERR_OR_NULL(adreno_dev->gpu_llc_slice))
+		flags |= IOMMU_SYS_CACHE_NWA;
 
 	if (memdesc->flags & KGSL_MEMFLAGS_GPUREADONLY)
 		flags &= ~IOMMU_WRITE;
@@ -2809,7 +2814,7 @@ static int _kgsl_iommu_probe(struct kgsl_device *device,
 	}
 
 	if (iommu_node &&
-		of_device_is_compatible(iommu_node, "qcom,qsmmu-v500"))
+		of_device_is_compatible(iommu_node, "qcom,smmu-500"))
 		device->mmu.subtype = KGSL_IOMMU_SMMU_V500;
 
 	return 0;
