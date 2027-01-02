@@ -1109,11 +1109,13 @@ static int fastrpc_mmap_create(struct fastrpc_file *fl, int fd,
 
 		map->attach->dma_map_attrs |= DMA_ATTR_DELAYED_UNMAP;
 		map->attach->dma_map_attrs |= DMA_ATTR_EXEC_MAPPING;
-		if (map->attr & FASTRPC_ATTR_NON_COHERENT ||
-			(sess->smmu.coherent && map->uncached))
+		if (sess->smmu.coherent && map->uncached)
 			map->attach->dma_map_attrs |=
 				DMA_ATTR_FORCE_NON_COHERENT |
 				DMA_ATTR_SKIP_CPU_SYNC;
+		/* A cached buffer stays coherent, nothing here would flush it. */
+		else if (map->attr & FASTRPC_ATTR_NON_COHERENT)
+			map->attach->dma_map_attrs |= DMA_ATTR_SKIP_CPU_SYNC;
 		else if (map->attr & FASTRPC_ATTR_COHERENT)
 			map->attach->dma_map_attrs |= DMA_ATTR_FORCE_COHERENT;
 		/*
@@ -1241,7 +1243,11 @@ static int fastrpc_buf_alloc(struct fastrpc_file *fl, size_t size,
 	buf->virt = NULL;
 	buf->phys = 0;
 	buf->size = size;
-	buf->dma_attr = dma_attr;
+	/*
+	 * The CPU zeroes and maps this memory cacheable for a coherent device,
+	 * so the DSP has to see it the same way.
+	 */
+	buf->dma_attr = dma_attr & ~DMA_ATTR_FORCE_NON_COHERENT;
 	buf->flags = rflags;
 	buf->raddr = 0;
 	buf->remote = 0;

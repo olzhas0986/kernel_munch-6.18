@@ -733,7 +733,8 @@ static int dma_info_to_prot(enum dma_data_direction dir, bool coherent,
 	if (attrs & DMA_ATTR_MMIO)
 		prot = IOMMU_MMIO;
 	else
-		prot = coherent ? IOMMU_CACHE : 0;
+		prot = coherent && !(attrs & DMA_ATTR_FORCE_NON_COHERENT) ?
+			IOMMU_CACHE : 0;
 
 	if (attrs & DMA_ATTR_PRIVILEGED)
 		prot |= IOMMU_PRIV;

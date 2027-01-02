@@ -87,6 +87,13 @@
 #define DMA_ATTR_CPU_CACHE_CLEAN	(1UL << 11)
 
 /*
+ * DMA_ATTR_FORCE_NON_COHERENT: Map the memory as not cacheable, also for a
+ * cache coherent device. For buffers that the CPU maps uncached: the caches may
+ * hold old copies of them, which a coherent device would read.
+ */
+#define DMA_ATTR_FORCE_NON_COHERENT	(1UL << 15)
+
+/*
  * A dma_addr_t can hold any valid DMA or bus address for the platform.  It can
  * be given to a device to use as a DMA source or target.  It is specific to a
  * given device and there may be a translation between the CPU physical address
