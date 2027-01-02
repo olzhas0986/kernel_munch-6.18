@@ -347,6 +347,7 @@ static int qcom_glink_tx(struct qcom_glink *glink,
 {
 	unsigned int tlen = hlen + dlen;
 	unsigned long flags;
+	long left;
 	int ret = 0;
 
 	/* Reject packets that are too big */
@@ -379,11 +380,20 @@ static int qcom_glink_tx(struct qcom_glink *glink,
 		/* Wait without holding the tx_lock */
 		spin_unlock_irqrestore(&glink->tx_lock, flags);
 
-		wait_event_timeout(glink->tx_avail_notify,
-				   qcom_glink_tx_avail(glink) >= tlen ||
-				   glink->abort_tx || READ_ONCE(glink->crashed), 10 * HZ);
+		left = wait_event_timeout(glink->tx_avail_notify,
+					  qcom_glink_tx_avail(glink) >= tlen ||
+					  glink->abort_tx || READ_ONCE(glink->crashed),
+					  10 * HZ);
 
 		spin_lock_irqsave(&glink->tx_lock, flags);
+
+		/* The remote does not read. Do not wait for ever, callers can hold up suspend. */
+		if (!left) {
+			glink->sent_read_notify = false;
+			dev_err_ratelimited(glink->dev, "no room to send, the remote does not read\n");
+			ret = -ETIMEDOUT;
+			goto out;
+		}
 
 		if (qcom_glink_tx_avail(glink) >= tlen)
 			glink->sent_read_notify = false;
