@@ -2538,7 +2538,7 @@ static int bq2597x_resume(struct device *dev)
 
 	mutex_lock(&bq->irq_complete);
 	bq->resume_completed = true;
-	if (bq->irq_waiting) {
+	if (bq->irq_disabled) {
 		bq->irq_disabled = false;
 		enable_irq(client->irq);
 		mutex_unlock(&bq->irq_complete);
