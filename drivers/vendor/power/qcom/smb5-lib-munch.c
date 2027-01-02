@@ -7786,19 +7786,20 @@ static void smblib_eval_chg_termination(struct smb_charger *chg, u8 batt_status)
 	union power_supply_propval pval = {0, };
 	int rc = 0;
 
+	/*
+	 * The workaround needs CC_SOC, which the external gauge does not have.
+	 * Its alarm would only wake the system.
+	 */
 	if (chg->ext_fg)
-		rc = smblib_get_prop_from_bms(chg,
-				POWER_SUPPLY_PROP_CAPACITY_RAW, &pval);
-	else
-		rc = smblib_get_prop_from_bms(chg,
-				POWER_SUPPLY_PROP_REAL_CAPACITY, &pval);
+		return;
+
+	rc = smblib_get_prop_from_bms(chg,
+			POWER_SUPPLY_PROP_REAL_CAPACITY, &pval);
 	if (rc < 0) {
 		smblib_err(chg, "Couldn't read SOC value, rc=%d\n", rc);
 		return;
 	}
 
-	if (chg->ext_fg)
-		pval.intval = pval.intval / 100;
 	/*
 	 * Post charge termination, switch to BSM mode triggers the risk of
 	 * over charging as BATFET opening may take some time post the necessity
