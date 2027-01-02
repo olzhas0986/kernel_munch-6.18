@@ -2896,6 +2896,24 @@ static int soc_create_pcm(struct snd_pcm **pcm,
 	return 0;
 }
 
+/* msm-4.19: the first platform driver with own 32-bit commands gets them */
+static int soc_pcm_compat_ioctl(struct snd_pcm_substream *substream,
+				unsigned int cmd, void *arg)
+{
+	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
+	struct snd_soc_component *component;
+	int i;
+
+	for_each_rtd_components(rtd, i, component) {
+		const struct snd_pcm_ops *ops = component->driver->ops;
+
+		if (ops && ops->compat_ioctl)
+			return ops->compat_ioctl(substream, cmd, arg);
+	}
+
+	return -ENOIOCTLCMD;
+}
+
 /* create a new pcm */
 int soc_new_pcm(struct snd_soc_pcm_runtime *rtd)
 {
@@ -2967,6 +2985,8 @@ int soc_new_pcm(struct snd_soc_pcm_runtime *rtd)
 
 		if (drv->ioctl)
 			rtd->ops.ioctl		= snd_soc_pcm_component_ioctl;
+		if (drv->ops && drv->ops->compat_ioctl)
+			rtd->ops.compat_ioctl	= soc_pcm_compat_ioctl;
 		if (drv->sync_stop)
 			rtd->ops.sync_stop	= snd_soc_pcm_component_sync_stop;
 		if (drv->copy)

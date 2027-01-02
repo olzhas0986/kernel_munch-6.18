@@ -3529,12 +3529,28 @@ static int snd_pcm_common_ioctl(struct file *file,
 	return -ENOTTY;
 }
 
+/* msm-4.19: commands of the type 'U' belong to the platform driver */
+static int snd_pcm_user_ioctl(struct snd_pcm_substream *substream,
+			      unsigned int cmd, void __user *arg)
+{
+	if (PCM_RUNTIME_CHECK(substream))
+		return -ENXIO;
+	if (!substream->ops->ioctl)
+		return -ENOTTY;
+
+	return substream->ops->ioctl(substream, cmd, (void __force *)arg);
+}
+
 static long snd_pcm_ioctl(struct file *file, unsigned int cmd,
 			  unsigned long arg)
 {
 	struct snd_pcm_file *pcm_file;
 
 	pcm_file = file->private_data;
+
+	if (_IOC_TYPE(cmd) == 'U')
+		return snd_pcm_user_ioctl(pcm_file->substream, cmd,
+					  (void __user *)arg);
 
 	if (((cmd >> 8) & 0xff) != 'A')
 		return -ENOTTY;

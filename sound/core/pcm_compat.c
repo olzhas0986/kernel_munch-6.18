@@ -548,6 +548,18 @@ enum {
 #endif /* CONFIG_X86_X32_ABI */
 };
 
+static int snd_pcm_user_ioctl_compat(struct snd_pcm_substream *substream,
+				     unsigned int cmd, void __user *arg)
+{
+	if (PCM_RUNTIME_CHECK(substream))
+		return -ENXIO;
+	if (!substream->ops->compat_ioctl)
+		return -ENOIOCTLCMD;
+
+	return substream->ops->compat_ioctl(substream, cmd,
+					    (void __force *)arg);
+}
+
 static long snd_pcm_ioctl_compat(struct file *file, unsigned int cmd, unsigned long arg)
 {
 	struct snd_pcm_file *pcm_file;
@@ -629,6 +641,9 @@ static long snd_pcm_ioctl_compat(struct file *file, unsigned int cmd, unsigned l
 		return snd_pcm_ioctl_channel_info_x32(substream, argp);
 #endif /* CONFIG_X86_X32_ABI */
 	}
+
+	if (_IOC_TYPE(cmd) == 'U')
+		return snd_pcm_user_ioctl_compat(substream, cmd, argp);
 
 	return -ENOIOCTLCMD;
 }
