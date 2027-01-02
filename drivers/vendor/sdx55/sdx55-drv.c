@@ -7,6 +7,7 @@
  * msm_pcie_drv_suspend() in msm-4.19.
  */
 #include <linux/completion.h>
+#include <linux/delay.h>
 #include <linux/jiffies.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
@@ -74,6 +75,26 @@ bool sdx55_drv_connected(void)
 	return READ_ONCE(drv_rpdev);
 }
 
+/*
+ * As msm-4.19, do not block on a full FIFO: in system sleep an ADSP that stopped
+ * reading would hold up the whole system.
+ */
+static int sdx55_drv_send(struct sdx55_drv_msg *msg)
+{
+	unsigned long end = jiffies + msecs_to_jiffies(DRV_ACK_TIMEOUT_MS);
+	int ret;
+
+	while ((ret = rpmsg_trysend(drv_rpdev->ept, msg, sizeof(*msg))) == -EAGAIN &&
+	       time_before(jiffies, end))
+		usleep_range(1000, 2000);
+
+	/* The ADSP has queued no buffer, ask for one. */
+	if (ret == -EBUSY)
+		ret = rpmsg_send(drv_rpdev->ept, msg, sizeof(*msg));
+
+	return ret;
+}
+
 /**
  * qcom_pcie_drv_request - give a link to the ADSP or take it back
  * @rc: number of the controller
@@ -107,7 +128,7 @@ int qcom_pcie_drv_request(u32 rc, u32 l1ss_timeout_ms, bool enable)
 	if (++drv_seq == DRV_SEQ_RESERVED)
 		drv_seq = 0;
 
-	ret = rpmsg_send(drv_rpdev->ept, &msg, sizeof(msg));
+	ret = sdx55_drv_send(&msg);
 	if (ret)
 		return ret;
 	if (!wait_for_completion_timeout(&drv_done, msecs_to_jiffies(DRV_ACK_TIMEOUT_MS)))
