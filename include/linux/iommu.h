@@ -32,6 +32,11 @@
  * if the IOMMU page table format is equivalent.
  */
 #define IOMMU_PRIV	(1 << 5)
+/*
+ * Memory of a device that is not cache coherent may use the system cache in
+ * front of the DDR: allocate a line on a read, but not on a write.
+ */
+#define IOMMU_SYS_CACHE_NWA	(1 << 6)
 
 struct iommu_ops;
 struct iommu_group;
