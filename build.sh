@@ -14,7 +14,7 @@
 #
 # Image, dtb and dtbo.img in the zip belong together, do not mix them with the ones of
 # another kernel. Back up boot, vendor_boot and dtbo before you flash, going back needs
-# all three. gki_defconfig without the two munch fragments does not start on this phone.
+# all three. gki_defconfig without munch.fragment does not start on this phone.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -34,7 +34,7 @@ mk() { make O="$OUT" ARCH=arm64 LLVM=1 LOCALVERSION= CC="$CC" -j"$JOBS" "$@"; }
 
 mkdir -p "$OUT"
 ./scripts/kconfig/merge_config.sh -m -O "$OUT" $CONFIGS/gki_defconfig \
-	$CONFIGS/munch-camera.fragment $CONFIGS/munch.fragment > "$OUT/merge_config.log"
+	$CONFIGS/munch.fragment > "$OUT/merge_config.log"
 mk olddefconfig
 mk Image qcom/sm8250-xiaomi-munch.dtb
 
