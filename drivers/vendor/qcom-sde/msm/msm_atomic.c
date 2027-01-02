@@ -490,6 +490,41 @@ static void complete_time_generate_event(struct drm_device *dev)
 	drm_connector_list_iter_end(&iter);
 }
 
+#define MSM_FENCE_TIMEOUT_MS 10000
+
+/* Show a frame whose fence never signals rather than stop the display for good. */
+static void msm_atomic_wait_for_fences(struct drm_device *dev,
+		struct drm_atomic_state *state)
+{
+	unsigned long end = jiffies + msecs_to_jiffies(MSM_FENCE_TIMEOUT_MS);
+	struct drm_plane_state *new_plane_state;
+	struct drm_plane *plane;
+	struct dma_fence *fence;
+	int i;
+
+	for_each_new_plane_in_state(state, plane, new_plane_state, i) {
+		unsigned long now = jiffies;
+
+		fence = new_plane_state->fence;
+		if (!fence)
+			continue;
+
+		if (!dma_fence_wait_timeout(fence, false,
+				time_before(now, end) ? end - now : 1)) {
+			scoped_guard(rcu)
+				DRM_ERROR("plane%d: fence %s %s %llu:%llu timed out\n",
+					plane->base.id,
+					(const char __force *)dma_fence_driver_name(fence),
+					(const char __force *)dma_fence_timeline_name(fence),
+					fence->context, fence->seqno);
+			new_plane_state->fence = NULL;
+			dma_fence_put(fence);
+		}
+	}
+
+	drm_atomic_helper_wait_for_fences(dev, state, false);
+}
+
 /* The (potentially) asynchronous part of the commit.  At this point
  * nothing can fail short of armageddon.
  */
@@ -501,7 +536,7 @@ static void complete_commit(struct msm_commit *c)
 	struct msm_drm_private *priv = dev->dev_private;
 	struct msm_kms *kms = priv->kms;
 
-	drm_atomic_helper_wait_for_fences(dev, state, false);
+	msm_atomic_wait_for_fences(dev, state);
 
 	kms->funcs->prepare_commit(kms, state);
 
