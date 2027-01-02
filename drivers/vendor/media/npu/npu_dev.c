@@ -2016,8 +2016,15 @@ static void npu_remove(struct platform_device *pdev)
 static int npu_suspend(struct platform_device *dev, pm_message_t state)
 {
 	struct npu_device *npu_dev = platform_get_drvdata(dev);
+	struct npu_host_ctx *host_ctx = &npu_dev->host_ctx;
 
-	flush_delayed_work(&npu_dev->host_ctx.disable_fw_work);
+	/* Power off first, but do not wait for it here: a stuck NPU must not hang the system. */
+	if (work_busy(&host_ctx->disable_fw_work.work)) {
+		if (delayed_work_pending(&host_ctx->disable_fw_work))
+			mod_delayed_work(host_ctx->wq, &host_ctx->disable_fw_work, 0);
+		return -EBUSY;
+	}
+
 	return 0;
 }
 
