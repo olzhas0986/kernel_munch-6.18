@@ -65,6 +65,43 @@ AK3=${AK3:-$OUT/AnyKernel3}
 [ -d "$AK3" ] || git clone -q "$AK3_URL" "$AK3"
 git -C "$AK3" archive "$AK3_COMMIT" META-INF LICENSE tools/ak3-core.sh tools/busybox tools/magiskboot | tar -x -C "$ZIP"
 
+# some recoveries and ROMs leave the device props empty or change them, the zip then stops
+# with "Unsupported device": look at more props and at the name in the device tree too
+patch -s -p1 -d "$ZIP" <<'PATCH'
+--- a/META-INF/com/google/android/update-binary
++++ b/META-INF/com/google/android/update-binary
+@@ -291,12 +291,20 @@ abort() {
+ }
+ do_devicecheck() {
+   [ "$(file_getprop anykernel.sh do.devicecheck)" == 1 ] || return 1;
+-  local device devicename match product testname vendordevice vendorproduct;
++  local device devicename match product prop testname vendordevice vendorproduct;
+   ui_print "Checking device...";
+   device=$(getprop ro.product.device 2>/dev/null);
+   product=$(getprop ro.build.product 2>/dev/null);
+   vendordevice=$(getprop ro.product.vendor.device 2>/dev/null);
+   vendorproduct=$(getprop ro.vendor.product.device 2>/dev/null);
++  # munch: some recoveries and ROMs leave these props empty or change them.
++  # The name in the device tree is that of the hardware.
++  for prop in ro.product.odm.device ro.product.system.device ro.product.product.device ro.product.bootimage.device; do
++    device="$device $(getprop $prop 2>/dev/null)";
++  done;
++  for prop in model compatible; do
++    device="$device $(cat /proc/device-tree/$prop 2>/dev/null | tr '\000,' '  ')";
++  done;
+   for testname in $(grep '^device.name.*=' anykernel.sh | cut -d= -f2-); do
+     for devicename in $device $product $vendordevice $vendorproduct; do
+       if [ "$devicename" == "$testname" ]; then
+@@ -307,6 +315,7 @@ do_devicecheck() {
+     done;
+   done;
+   if [ ! "$match" ]; then
++    ui_print " " "Found:" $(echo $device $product $vendordevice $vendorproduct | tr ' ' '\n' | sort -u);
+     abort " " "Unsupported device. Aborting...";
+   fi;
+ }
+PATCH
+
 # some kernels have data after their gzip stream, magiskboot fails to unpack them:
 # try again without decompression instead of stopping with "Splitting image failed"
 patch -s -p1 -d "$ZIP" <<'PATCH'
