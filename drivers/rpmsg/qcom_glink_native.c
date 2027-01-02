@@ -1987,13 +1987,13 @@ void qcom_glink_native_remove(struct qcom_glink *glink)
 	int cid;
 	int ret;
 
-	qcom_glink_cancel_rx_work(glink);
-
-	/* Fail all attempts at sending messages */
+	/* Fail all attempts at sending messages, the rx work may wait in one */
 	spin_lock_irqsave(&glink->tx_lock, flags);
 	glink->abort_tx = true;
 	wake_up_all(&glink->tx_avail_notify);
 	spin_unlock_irqrestore(&glink->tx_lock, flags);
+
+	qcom_glink_cancel_rx_work(glink);
 
 	/* Abort any senders waiting for intent requests */
 	spin_lock_irqsave(&glink->idr_lock, flags);
